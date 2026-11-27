@@ -34,7 +34,7 @@ DONNEES = LOCAL / ("Oroom-essai" if ESSAI else "Oroom")   # fenêtre (conversati
 JOURNAL = DONNEES / "journal.txt"
 SESSION = DONNEES / "session.json"
 OLLAMA = "http://127.0.0.1:11434"
-TITRE = "Oroom (essai)" if ESSAI else "Oroom"
+TITRE = "Oroom AI (essai)" if ESSAI else "Oroom AI"
 PORT_PREFERE = 8800   # toujours le même si possible : les conversations sont rangées par adresse
 SANS_FENETRE = 0x08000000  # CREATE_NO_WINDOW : console cachée, héritée par les sous-programmes
 # ⚠ Ne pas ajouter DETACHED_PROCESS : sans console, chaque sous-programme d'Ollama ouvre sa propre

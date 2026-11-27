@@ -44,22 +44,27 @@ WizardSmallImageFile={#Construit}\interface\logo.png
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
 [Tasks]
-Name: "bureau"; Description: "Mettre un raccourci Oroom sur le bureau"; GroupDescription: "Raccourcis :"
+Name: "bureau"; Description: "Mettre un raccourci Oroom AI sur le bureau"; GroupDescription: "Raccourcis :"
+Name: "internet"; Description: "Recherche sur Internet (DuckDuckGo) quand une question a besoin d'infos récentes"; GroupDescription: "Connexions à Internet (modifiables ensuite dans Paramètres › Confidentialité) :"
+Name: "majauto"; Description: "Me prévenir quand une nouvelle version d'Oroom AI est disponible (GitHub)"; GroupDescription: "Connexions à Internet (modifiables ensuite dans Paramètres › Confidentialité) :"
 
 [InstallDelete]
 ; Mise à jour : on repart d'un Python et d'une interface propres (aucune donnée perso dedans).
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\interface"
+; Ancien nom des raccourcis (« Oroom » → « Oroom AI »)
+Type: files; Name: "{userprograms}\Oroom.lnk"
+Type: files; Name: "{userdesktop}\Oroom.lnk"; Tasks: bureau
 
 [Files]
 Source: "{#Construit}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Oroom"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\interface\icone.ico"; AppUserModelID: "SOBRIK.Oroom"; Comment: "Tes IA locales, gratuites et privées"
-Name: "{userdesktop}\Oroom"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\interface\icone.ico"; AppUserModelID: "SOBRIK.Oroom"; Comment: "Tes IA locales, gratuites et privées"; Tasks: bureau
+Name: "{userprograms}\Oroom AI"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\interface\icone.ico"; AppUserModelID: "SOBRIK.Oroom"; Comment: "Tes IA locales, gratuites et privées"
+Name: "{userdesktop}\Oroom AI"; Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\interface\icone.ico"; AppUserModelID: "SOBRIK.Oroom"; Comment: "Tes IA locales, gratuites et privées"; Tasks: bureau
 
 [Run]
-Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; Description: "Ouvrir Oroom maintenant"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; Description: "Ouvrir Oroom AI maintenant"; Flags: postinstall nowait skipifsilent
 ; Mise à jour lancée depuis Oroom (/SILENT /MAJ) : Oroom se rouvre tout seul à la fin
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; Flags: nowait; Check: EstMiseAJour
 
@@ -147,10 +152,18 @@ begin
   Result := '';
 end;
 
+function OuiNon(Tache: String): String;
+begin
+  if WizardIsTaskSelected(Tache) then Result := 'true' else Result := 'false';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  if CurStep = ssPostInstall then   { choix « Connexions à Internet », lus par Oroom (serveur.py : choix_installation) }
+    SaveStringToFile(ExpandConstant('{app}\config\installation.json'),
+      '{"recherche_internet": ' + OuiNon('internet') + ', "verifier_mises_a_jour": ' + OuiNon('majauto') + '}', False);
   if (CurStep = ssPostInstall) and InstallerOllama and FileExists(ExpandConstant('{tmp}\OllamaSetup.exe')) then
   begin
     WizardForm.StatusLabel.Caption := 'Installation du moteur Ollama… (une à deux minutes)';

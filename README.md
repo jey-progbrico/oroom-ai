@@ -37,6 +37,30 @@ Oroom is a Windows app to chat with AI models running **locally on your PC** thr
 
 Download the installer from [Releases](../../releases). Requires Windows 10/11; an NVIDIA GPU is recommended.
 
+## Vie privée / Privacy policy
+
+Oroom AI fait tourner les IA sur ton PC : tes questions, tes fichiers et tes conversations n'en sortent pas, et **aucune statistique ni donnée n'est envoyée à son auteur**. Oroom AI se connecte à Internet uniquement pour :
+
+| Connexion | Ce qui est envoyé | Quand | Comment la couper |
+| :--- | :--- | :--- | :--- |
+| Recherche sur Internet (DuckDuckGo) | une courte requête reformulée (jamais les sujets que tu déclares privés), puis lecture des pages trouvées | quand une question a besoin d'infos récentes | case à l'installation, ou Paramètres › Confidentialité |
+| Mises à jour (GitHub) | une demande du numéro de la dernière version | au plus toutes les 6 h | case à l'installation, ou Paramètres › Confidentialité |
+| Téléchargement des IA (ollama.com) | le nom de l'IA à télécharger | seulement quand tu le demandes | — |
+| Installation d'Ollama (ollama.com) | rien, téléchargement du moteur | si tu l'acceptes pendant l'installation | décocher l'option |
+| Dictée (Microsoft Edge) | la voix | seulement quand tu cliques le micro | ne pas utiliser le micro |
+| Connecteurs Mail, Agenda, Notion, GitHub | ce que l'agent lit ou prépare dans TON service | seulement ceux que tu branches | Paramètres › Connecteurs |
+
+*Oroom AI runs AI models on your PC: your questions, files and conversations stay there, and nothing is sent to the author. Network access is limited to the uses above; web search and update checks can be turned off during installation or in Settings › Privacy.*
+
+## Code signing policy
+
+Les installateurs Windows publiés dans les [Releases](../../releases) sont **fabriqués uniquement par GitHub Actions** à partir du code de ce dépôt (`.github/workflows/installateur.yml`), jamais sur un PC personnel. Une demande de signature gratuite auprès de SignPath Foundation est prévue ; en attendant, les installateurs ne sont pas signés (Windows affiche un avertissement).
+
+*Windows installers are built only by GitHub Actions from this repository. Free code signing through SignPath Foundation is planned; until then, installers are unsigned.*
+
+- **Auteur, relecture et approbation (committer, reviewer, approver)** : [jey-progbrico](https://github.com/jey-progbrico) (SOBRIK). Chaque version publiée est approuvée à la main.
+- **Vie privée** : voir la section « Vie privée / Privacy policy » ci-dessus.
+
 ## Développer / Development
 
 ```

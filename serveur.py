@@ -79,12 +79,22 @@ ATELIER_DEFAUT = {
 FICHIER_ATELIER = RACINE / "config" / "atelier.json"
 
 
+def choix_installation():
+    """Cases cochées ou décochées dans l'installateur (config/installation.json) : connexions à Internet."""
+    try:
+        choix = json.loads((RACINE / "config" / "installation.json").read_text(encoding="utf-8"))
+        return {k: bool(v) for k, v in choix.items() if k in ("recherche_internet", "verifier_mises_a_jour")}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def reglage_atelier(cle=None):
     try:
         perso = json.loads(FICHIER_ATELIER.read_text(encoding="utf-8")) if FICHIER_ATELIER.exists() else {}
     except (OSError, ValueError):
         perso = {}
-    tout = {**ATELIER_DEFAUT, **{k: v for k, v in perso.items() if k in ATELIER_DEFAUT}}
+    # ordre : valeurs neutres < choix de l'installation < réglages changés ensuite dans Oroom
+    tout = {**ATELIER_DEFAUT, **choix_installation(), **{k: v for k, v in perso.items() if k in ATELIER_DEFAUT}}
     return tout[cle] if cle else tout
 
 

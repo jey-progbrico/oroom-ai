@@ -134,7 +134,7 @@ const MENUS = [
     ["Raccourcis clavier", () => ouvrirReglages("raccourcis")],
     ["Ce que sait faire l'agent", () => ouvrirReglages("agent")],
     ["Première configuration…", () => ouvrirAssistant()],
-    ["À propos d'Oroom", () => ouvrirReglages("apropos")],
+    ["À propos d'Oroom AI", () => ouvrirReglages("apropos")],
   ]],
 ];
 
@@ -183,7 +183,7 @@ document.addEventListener("keydown", (e) => {
 
 // ================================================================== fenêtre Paramètres
 const ONGLETS = [
-  ["general", "⚙️", "Général"], ["apparence", "🎨", "Apparence"], ["utilisation", "📊", "Utilisation"],
+  ["general", "⚙️", "Général"], ["apparence", "🎨", "Apparence"], ["confidentialite", "🔒", "Confidentialité"], ["utilisation", "📊", "Utilisation"],
   ["ia", "🤖", "Les IA"], ["agent", "👥", "Agent"], ["dossiers", "📁", "Dossiers"], ["jeux", "🎮", "Jeux"],
   ["connecteurs", "🔌", "Connecteurs"], ["avance", "🛠", "Avancé"],
   ["raccourcis", "⌨️", "Raccourcis"], ["apropos", "ℹ️", "À propos"],
@@ -219,7 +219,7 @@ function afficherOnglet(id) {
   if (!zone) return;
   zone.innerHTML = "";
   zone.scrollTop = 0;
-  ({ general, apparence, utilisation, ia: trouverIA, agent: ongletAgent, dossiers: ongletDossiers, jeux: ongletJeux,
+  ({ general, apparence, confidentialite, utilisation, ia: trouverIA, agent: ongletAgent, dossiers: ongletDossiers, jeux: ongletJeux,
      connecteurs: ongletConnecteurs, avance: ongletAvance, raccourcis, apropos }[id])(zone);
 }
 
@@ -245,13 +245,24 @@ function general(zone) {
     ${ligneReglage("Ton prénom", "", `<input class="champ" id="r-prenom" value="${echapper(p.prenom)}" maxlength="30">`)}
     ${ligneReglage("Envoyer un message avec", "Avec « Ctrl + Entrée », la touche Entrée seule va à la ligne.",
                    segments("entree", [["entree", "Entrée"], ["ctrl", "Ctrl + Entrée"]], p.entree))}
-    <h3>Confidentialité</h3>
-    <div id="r-confidentialite"><p class="aide-reglage">Chargement…</p></div>
     <h3>Derniers changements de réglages</h3>
     <div id="r-historique"><p class="aide-reglage">Chargement…</p></div>`;
   zone.querySelector("#r-prenom").onchange = (e) => { changerPref("prenom", e.target.value.trim()); posterJson("/api/profil", { prenom: e.target.value.trim() }).catch(() => {}); };
   afficherHistorique(zone);
   brancherSegments(zone, (nom, v) => changerPref(nom, v));
+}
+
+// ---------------------------------------------------------------- Confidentialité (tout ce qui passe par Internet)
+function confidentialite(zone) {
+  zone.innerHTML = `<h2>Confidentialité</h2>
+    <p class="aide-reglage">Tes questions, tes fichiers et tes conversations restent sur ce PC : les IA tournent ici. Oroom AI ne se connecte à Internet que pour ce qui suit, et n'envoie aucune statistique à son auteur.</p>
+    <div id="r-confidentialite"><p class="aide-reglage">Chargement…</p></div>
+    <h3>Les autres connexions</h3>
+    <ul class="liste-dossiers">
+      <li><b>Télécharger une IA</b><span>seulement quand tu le demandes, depuis la bibliothèque officielle d'Ollama</span></li>
+      <li><b>Dictée (micro)</b><span>seulement quand tu cliques le micro : la voix est traitée par le service de Microsoft Edge</span></li>
+      <li><b>Connecteurs</b><span>seulement ceux que tu branches (Mail, Agenda, Notion, GitHub) : Paramètres › Connecteurs</span></li>
+    </ul>`;
   afficherConfidentialite(zone);
 }
 
@@ -262,7 +273,7 @@ async function afficherConfidentialite(zone) {
   const boite = zone.querySelector("#r-confidentialite");
   let a;
   try { a = await lireAtelier(); } catch { if (boite) boite.innerHTML = `<p class="erreur">Ferme et rouvre Oroom pour ce réglage.</p>`; return; }
-  boite.innerHTML = `${ligneReglage("Recherche Internet automatique", "Quand une question demande une info récente (prix, actualité…).",
+  boite.innerHTML = `${ligneReglage("Recherche sur Internet", "Quand une question demande une info récente (prix, actualité, météo…), Oroom AI envoie une courte recherche à DuckDuckGo et lit les pages trouvées. Coupé : les IA répondent seulement avec ce qu'elles savent.",
                        `<button class="bascule" id="r-internet">${interrupteur(a.recherche_internet)}</button>`)}
     ${ligneReglage("Vérifier les mises à jour", "Oroom demande à GitHub s'il existe une version plus récente (rien d'autre n'est envoyé) et te prévient.",
                        `<button class="bascule" id="r-maj">${interrupteur(a.verifier_mises_a_jour)}</button>`)}
@@ -301,7 +312,8 @@ async function afficherHistorique(zone) {
 // ---------------------------------------------------------------- Apparence
 function apparence(zone) {
   const p = prefs();
-  const themes = [["gris", "Gris", "Le gris façon VS Code"], ["anthracite", "Anthracite", "Plus sombre, contrasté"], ["noir", "Noir profond", "Presque noir, reposant la nuit"]];
+  const themes = [["gris", "Gris", "Le gris façon VS Code"], ["anthracite", "Anthracite", "Plus sombre, contrasté"], ["noir", "Noir profond", "Presque noir, reposant la nuit"],
+    ["blanc", "Blanc", "Clair et lumineux, pour la journée"], ["gris-clair", "Gris clair", "Clair mais doux pour les yeux"], ["beige", "Beige", "Chaud, façon papier"]];
   zone.innerHTML = `<h2>Apparence</h2>
     <h3>Thème</h3>
     <div class="themes">${themes.map(([id, nom, aide]) => `<button class="carte-theme ${p.theme === id ? "actif" : ""}" data-theme="${id}">
@@ -794,7 +806,7 @@ async function trouverIA(zone) {
     afficherListeIA(zone);
   }));
   zone.querySelector("#t-actualiser").onclick = () => chargerListeIA(zone, true);
-  zone.querySelector("#t-conseil").onclick = () => { document.querySelector(".voile-reglages")?.remove(); ouvrirAssistant(2); };
+  zone.querySelector("#t-conseil").onclick = () => vueConseil(zone, { retour: () => trouverIA(zone), suite: () => { toast("Configuration appliquée"); trouverIA(zone); }, dansReglages: true });
   if (!etatTrouver.conseil) fetch("/api/conseil").then((r) => r.ok ? r.json() : null).then((c) => { etatTrouver.conseil = c; if (etatTrouver.installees) afficherRoles(zone, etatTrouver.installees); }).catch(() => {});
   chargerInstallees(zone);
   if (etatTrouver.donnees) afficherListeIA(zone); else chargerListeIA(zone, false);
@@ -1006,6 +1018,10 @@ async function ongletAvance(zone) {
     ${ligneReglage("Dossier des IA", "Où les IA sont rangées sur le disque (vide = emplacement par défaut). Prise en compte au prochain démarrage.",
                    `<span class="champ-parcourir"><input class="champ large-champ" id="v-dossier" value="${echapper(a.dossier_ia)}" placeholder="par défaut"><button class="bouton-secondaire" id="v-parcourir">Parcourir…</button></span>`)}
     <h3>Exemples du mode équipe</h3>
+    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
+    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
+    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
+    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
     <p class="aide-reglage">Un par ligne. Vide = exemples génériques.</p>
     <textarea class="champ zone-liste" id="v-exemples" rows="4">${echapper(a.exemples_equipe.join("\n"))}</textarea>`;
   brancherSegments(zone, (cle, v) => changerAtelier(cle, Number(v)).catch((e) => toast(e.message)));
@@ -1043,7 +1059,7 @@ const CREDITS = [
 function apropos(zone) {
   const r = reglagesServeur, v = r?.version || {};
   zone.innerHTML = `<h2>À propos</h2>
-    <div class="apropos"><div class="logo-grand"></div><div><b>Oroom</b> <span class="doux">version ${echapper(v.publique || "…")}</span><br>
+    <div class="apropos"><div class="logo-grand"></div><div><b>Oroom AI</b> <span class="doux">version ${echapper(v.publique || "…")}</span><br>
       <span class="doux">Des IA sur ton ordinateur : gratuites, illimitées, et tes fichiers restent chez toi.</span><br>
       <span class="signature-oroom" title="${echapper(v.origine_detail || "")}">${v.auteur ? echapper(v.auteur)
         : { modifiee: "Version modifiée, non officielle", developpement: "Version de développement" }[v.origine] || ""} · logiciel libre (open source)</span></div></div>
@@ -1088,7 +1104,7 @@ async function ouvrirAssistant(etape = 1) {
     ({ 1: etapeToi, 2: etapeIA, 3: etapeDossiers, 4: etapePret })[n]();
   };
   function etapeToi() {
-    corps.innerHTML = `<h2>Bienvenue dans Oroom</h2>
+    corps.innerHTML = `<h2>Bienvenue dans Oroom AI</h2>
       <p class="aide-reglage">Des IA qui tournent sur ton ordinateur : gratuites, illimitées, et tes fichiers ne partent pas sur Internet. Trois questions et c'est prêt.</p>
       <label class="champ-assistant">Ton prénom<input class="champ" id="a-prenom" maxlength="30" value="${echapper(profilServeur.prenom || prefs().prenom || "")}"></label>
       <div class="pied-assistant"><button class="bouton-secondaire" id="a-passer">Passer</button><button class="bouton-principal" id="a-suite">Continuer</button></div>`;
@@ -1101,73 +1117,25 @@ async function ouvrirAssistant(etape = 1) {
       aller(2);
     };
   }
-  async function etapeIA() {
-    corps.innerHTML = `<h2>Les IA pour ton ordinateur</h2><p class="aide-reglage">Détection du matériel et lecture de la liste des IA gratuites…</p>`;
-    let c;
-    try { const r = await fetch("/api/conseil"); c = await r.json(); if (!r.ok) throw new Error(c.erreur); }
-    catch (e) { corps.innerHTML = `<h2>Les IA</h2><p class="erreur">Liste en ligne inaccessible (${echapper(e.message)}). Vérifie Internet, ou passe cette étape : tu pourras le faire plus tard dans Paramètres › Les IA.</p>
-      <div class="pied-assistant"><button class="bouton-secondaire" id="a-retour">Retour</button><button class="bouton-principal" id="a-suite">Passer</button></div>`;
-      corps.querySelector("#a-retour").onclick = () => aller(1); corps.querySelector("#a-suite").onclick = () => aller(3); return; }
-    const m = c.materiel, actifs = c.roles.filter((x) => x.actif);
-    let roles = [];
-    try { roles = (await (await fetch("/api/installees")).json()).roles; } catch { /* rien */ }
-    const actuel = Object.fromEntries(roles.filter((x) => !x.desactive).map((x) => [x.role, x.id]));
-    const dejaBon = ["aiguilleur", "redaction", "agent"].every((r) => actuel[r] && !c.a_telecharger.includes(actuel[r]));
-    corps.innerHTML = `<h2>Les IA pour ton ordinateur</h2>
-      <div class="carte-materiel"><div><span class="titre-stat">Carte graphique</span><b>${m.cartes.length ? m.cartes.map((x) => echapper(x.nom)).join(" + ") : "Aucune (le processeur fera le travail, plus lentement)"}</b></div>
-        <div><span class="titre-stat">Mémoire de la carte</span><b>${m.carte_go} Go</b></div><div><span class="titre-stat">Mémoire du PC</span><b>${m.memoire_pc_go} Go</b></div>
-        <div><span class="titre-stat">Place libre</span><b>${m.disque_libre_go ?? "?"} Go</b></div></div>
-      <h3>Configuration conseillée</h3>
-      <table class="tableau">${actifs.map((x) => `<tr><td><b>${echapper(x.titre)}</b><div class="doux petit">${echapper(x.pourquoi)}</div></td>
-          <td title="${AIDE_TAILLE}">${nomIA(x.id)}</td><td>${String(x.poids_go).replace(".", ",")} Go</td>
-          <td>${x.installee ? '<span class="badge libre">✓ installée</span>' : '<span class="badge">à télécharger</span>'}</td></tr>`).join("")}</table>
-      <p class="aide-reglage">${c.a_telecharger.length ? `À télécharger : <b>${String(c.a_telecharger_go).replace(".", ",")} Go</b> depuis la bibliothèque officielle d'Ollama (une seule fois).` : "Tout est déjà installé."}
-        Les autres rôles (rédaction longue, code…) s'activent plus tard dans Paramètres › Les IA.</p>
-      <div id="a-progression"></div>
-      <div class="pied-assistant"><button class="bouton-secondaire" id="a-retour">Retour</button>
-        ${dejaBon ? `<button class="bouton-secondaire" id="a-garder">Garder ma configuration actuelle</button>` : ""}
-        <button class="bouton-principal" id="a-appliquer">${c.a_telecharger.length ? "Télécharger et utiliser" : "Utiliser cette configuration"}</button></div>`;
-    corps.querySelector("#a-retour").onclick = () => aller(1);
-    corps.querySelector("#a-garder")?.addEventListener("click", () => aller(3));
-    corps.querySelector("#a-appliquer").onclick = async (e) => {
-      e.target.disabled = true;
-      const prog = corps.querySelector("#a-progression");
-      for (const id of c.a_telecharger) {
-        prog.innerHTML = `<div class="doux petit">Téléchargement de ${nomIA(id)}…</div><div class="progression"><span></span></div>`;
-        const ok = await telecharger(id, (fait, total) => { prog.querySelector("span").style.width = Math.round(100 * fait / total) + "%";
-          prog.querySelector("div").textContent = `Téléchargement de ${nomIA(id)} : ${(fait / 1e9).toFixed(1).replace(".", ",")} / ${(total / 1e9).toFixed(1).replace(".", ",")} Go`; });
-        if (!ok) { prog.innerHTML = `<p class="erreur">Téléchargement de ${nomIA(id)} interrompu. Réessaie, ou passe à la suite.</p>`; e.target.disabled = false; return; }
-      }
-      for (const x of c.roles) {   // rôles conseillés actifs ; les autres sont désactivés (sauf les obligatoires)
-        if (!x.actif && x.obligatoire) continue;
-        if (!x.actif && !roles.some((r) => r.role === x.role)) continue;
-        if (x.actif && actuel[x.role] === x.id) continue;
-        await posterJson("/api/roles", { role: x.role, id: x.actif ? x.id : "" }).catch(() => {});
-      }
-      etat.catalogue = await (await fetch("/api/catalogue")).json();
-      afficherIA();
-      aller(3);
-    };
-  }
+  const etapeIA = () => vueConseil(corps, { retour: () => aller(1), suite: () => aller(3) });
   async function etapeDossiers() {
-    corps.innerHTML = `<h2>Les dossiers que l'IA peut lire</h2><p class="aide-reglage">Chargement…</p>`;
-    let d = { racines: [], suggestions: [] };
-    try { d = await (await fetch("/api/dossiers")).json(); } catch { /* rien */ }
-    const dessiner = () => {
-      corps.innerHTML = `<h2>Les dossiers que l'IA peut lire</h2>
-        <p class="aide-reglage">L'IA lit ces dossiers pour répondre, et ne modifie rien sans ton accord. Windows, les programmes et les mots de passe restent toujours interdits.</p>
-        <ul class="liste-dossiers">${d.racines.filter((r) => r.trouve).map((r) => `<li><b>${echapper(r.nom)}</b><span>${echapper(r.chemin)}</span></li>`).join("")}</ul>
-        ${d.suggestions.length ? `<h3>Ajouter</h3><div class="exemples-mcp">${d.suggestions.map((x, i) => `<button class="puce" data-i="${i}">＋ ${echapper(x.nom)}</button>`).join("")}</div>` : ""}
-        <p class="aide-reglage">Autres dossiers : Paramètres › Dossiers.</p>
-        <div class="pied-assistant"><button class="bouton-secondaire" id="a-retour">Retour</button><button class="bouton-principal" id="a-suite">Continuer</button></div>`;
-      corps.querySelectorAll(".puce").forEach((b) => (b.onclick = async () => {
-        const x = d.suggestions[b.dataset.i];
-        try { d = await posterJson("/api/dossiers", { action: "ajouter", nom: x.nom, chemin: x.chemin }); chargerRacines(); dessiner(); } catch (e) { toast(e.message); }
-      }));
-      corps.querySelector("#a-retour").onclick = () => aller(2);
-      corps.querySelector("#a-suite").onclick = () => aller(4);
+    corps.innerHTML = `<h2>Les dossiers que l'IA peut lire</h2>
+      <p class="aide-reglage">L'IA ne lit <b>que</b> ces dossiers : rien d'autre sur ton PC. Elle ne modifie rien sans ton accord, et Windows, les programmes et les mots de passe restent toujours interdits. Ajoute ou retire ce que tu veux ; tu pourras changer ça à tout moment dans Paramètres › Dossiers.</p>
+      <div id="d-liste"><p class="aide-reglage">Chargement…</p></div>
+      <div id="d-suggestions"></div>
+      <p><button class="bouton-secondaire" id="d-parcourir">Choisir un autre dossier…</button></p>
+      <div class="pied-assistant"><button class="bouton-secondaire" id="a-retour">Retour</button><button class="bouton-principal" id="a-suite">Continuer</button></div>`;
+    corps.querySelector("#a-retour").onclick = () => aller(2);
+    corps.querySelector("#a-suite").onclick = () => aller(4);
+    corps.querySelector("#d-parcourir").onclick = async () => {
+      const chemin = await parcourir("dossier", "Dossier que l'IA pourra lire");
+      if (!chemin) return;
+      const nom = prompt("Nom affiché dans l'explorateur :", chemin.split("\\").filter(Boolean).pop());
+      if (nom === null) return;
+      try { afficherDossiers(corps, await posterJson("/api/dossiers", { action: "ajouter", nom, chemin })); chargerRacines(); } catch (e) { toast(e.message); }
     };
-    dessiner();
+    try { afficherDossiers(corps, await (await fetch("/api/dossiers")).json()); }
+    catch { corps.querySelector("#d-liste").innerHTML = `<p class="erreur">Liste indisponible : règle-la plus tard dans Paramètres › Dossiers.</p>`; }
   }
   function etapePret() {
     corps.innerHTML = `<h2>C'est prêt${prefs().prenom ? ", " + echapper(prefs().prenom) : ""}</h2>
@@ -1181,6 +1149,56 @@ async function ouvrirAssistant(etape = 1) {
     corps.querySelector("#a-fin").onclick = fini;
   }
   aller(etape);
+}
+
+// Configuration conseillée pour ce PC : dans l'assistant (1re ouverture) ou dans Paramètres › Les IA.
+async function vueConseil(corps, { retour, suite, dansReglages = false }) {
+  corps.innerHTML = `<h2>${dansReglages ? "Configuration conseillée pour ce PC" : "Les IA pour ton ordinateur"}</h2><p class="aide-reglage">Détection du matériel et lecture de la liste des IA gratuites…</p>`;
+  let c;
+  try { const r = await fetch("/api/conseil"); c = await r.json(); if (!r.ok) throw new Error(c.erreur); }
+  catch (e) { corps.innerHTML = `<h2>${dansReglages ? "Configuration conseillée pour ce PC" : "Les IA"}</h2><p class="erreur">Liste en ligne inaccessible (${echapper(e.message)}). Vérifie Internet${dansReglages ? "" : ", ou passe cette étape : tu pourras le faire plus tard dans Paramètres › Les IA"}.</p>
+    <div class="pied-assistant"><button class="bouton-secondaire" id="a-retour">Retour</button>${dansReglages ? "" : `<button class="bouton-principal" id="a-suite">Passer</button>`}</div>`;
+    corps.querySelector("#a-retour").onclick = retour; if (corps.querySelector("#a-suite")) corps.querySelector("#a-suite").onclick = suite; return; }
+  const m = c.materiel, actifs = c.roles.filter((x) => x.actif);
+  let roles = [];
+  try { roles = (await (await fetch("/api/installees")).json()).roles; } catch { /* rien */ }
+  const actuel = Object.fromEntries(roles.filter((x) => !x.desactive).map((x) => [x.role, x.id]));
+  const dejaBon = ["aiguilleur", "redaction", "agent"].every((r) => actuel[r] && !c.a_telecharger.includes(actuel[r]));
+  corps.innerHTML = `<h2>${dansReglages ? "Configuration conseillée pour ce PC" : "Les IA pour ton ordinateur"}</h2>
+    <div class="carte-materiel"><div><span class="titre-stat">Carte graphique</span><b>${m.cartes.length ? m.cartes.map((x) => echapper(x.nom)).join(" + ") : "Aucune (le processeur fera le travail, plus lentement)"}</b></div>
+      <div><span class="titre-stat">Mémoire de la carte</span><b>${m.carte_go} Go</b></div><div><span class="titre-stat">Mémoire du PC</span><b>${m.memoire_pc_go} Go</b></div>
+      <div><span class="titre-stat">Place libre</span><b>${m.disque_libre_go ?? "?"} Go</b></div></div>
+    <h3>Configuration conseillée</h3>
+    <table class="tableau">${actifs.map((x) => `<tr><td><b>${echapper(x.titre)}</b><div class="doux petit">${echapper(x.pourquoi)}</div></td>
+        <td title="${AIDE_TAILLE}">${nomIA(x.id)}</td><td>${String(x.poids_go).replace(".", ",")} Go</td>
+        <td>${x.installee ? '<span class="badge libre">✓ installée</span>' : '<span class="badge">à télécharger</span>'}</td></tr>`).join("")}</table>
+    <p class="aide-reglage">${c.a_telecharger.length ? `À télécharger : <b>${String(c.a_telecharger_go).replace(".", ",")} Go</b> depuis la bibliothèque officielle d'Ollama (une seule fois).` : "Tout est déjà installé."}
+      ${dansReglages ? "Les autres rôles (rédaction longue, code…) se règlent juste en dessous, dans la liste des rôles." : "Les autres rôles (rédaction longue, code…) s'activent plus tard dans Paramètres › Les IA."}</p>
+    <div id="a-progression"></div>
+    <div class="pied-assistant"><button class="bouton-secondaire" id="a-retour">${dansReglages ? "Annuler" : "Retour"}</button>
+      ${dejaBon ? `<button class="bouton-secondaire" id="a-garder">Garder ma configuration actuelle</button>` : ""}
+      <button class="bouton-principal" id="a-appliquer">${c.a_telecharger.length ? "Télécharger et utiliser" : "Utiliser cette configuration"}</button></div>`;
+  corps.querySelector("#a-retour").onclick = retour;
+  corps.querySelector("#a-garder")?.addEventListener("click", suite);
+  corps.querySelector("#a-appliquer").onclick = async (e) => {
+    e.target.disabled = true;
+    const prog = corps.querySelector("#a-progression");
+    for (const id of c.a_telecharger) {
+      prog.innerHTML = `<div class="doux petit">Téléchargement de ${nomIA(id)}…</div><div class="progression"><span></span></div>`;
+      const ok = await telecharger(id, (fait, total) => { prog.querySelector("span").style.width = Math.round(100 * fait / total) + "%";
+        prog.querySelector("div").textContent = `Téléchargement de ${nomIA(id)} : ${(fait / 1e9).toFixed(1).replace(".", ",")} / ${(total / 1e9).toFixed(1).replace(".", ",")} Go`; });
+      if (!ok) { prog.innerHTML = `<p class="erreur">Téléchargement de ${nomIA(id)} interrompu. Réessaie, ou passe à la suite.</p>`; e.target.disabled = false; return; }
+    }
+    for (const x of c.roles) {   // rôles conseillés actifs ; les autres sont désactivés (sauf les obligatoires)
+      if (!x.actif && x.obligatoire) continue;
+      if (!x.actif && !roles.some((r) => r.role === x.role)) continue;
+      if (x.actif && actuel[x.role] === x.id) continue;
+      await posterJson("/api/roles", { role: x.role, id: x.actif ? x.id : "" }).catch(() => {});
+    }
+    etat.catalogue = await (await fetch("/api/catalogue")).json();
+    afficherIA();
+    suite();
+  };
 }
 
 // Téléchargement d'une IA avec progression ; renvoie true si c'est terminé.

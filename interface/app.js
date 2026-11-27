@@ -1005,7 +1005,7 @@ async function verifierMiseAJour() {
   if (!m?.disponible || localStorage.getItem("oroom_maj_plus_tard") === m.version) return;
   const b = document.createElement("div");
   b.id = "banniere-maj";
-  b.innerHTML = `<span>✨ <b>Oroom ${echapper(m.version)}</b> est disponible <span class="doux">(tu as la ${echapper(m.actuelle)})</span></span>
+  b.innerHTML = `<span>✨ <b>Oroom AI ${echapper(m.version)}</b> est disponible <span class="doux">(tu as la ${echapper(m.actuelle)})</span></span>
     <button class="bouton-secondaire" data-a="notes">Quoi de neuf ?</button>
     <button class="bouton-principal" data-a="installer">${m.installable ? "Mettre à jour" : "Voir sur GitHub"}</button>
     <button class="bouton-secondaire" data-a="plus-tard">Plus tard</button>
@@ -1016,7 +1016,7 @@ async function verifierMiseAJour() {
   b.querySelector('[data-a="plus-tard"]').onclick = () => { localStorage.setItem("oroom_maj_plus_tard", m.version); b.remove(); };
   b.querySelector('[data-a="installer"]').onclick = async (e) => {
     if (!m.installable) { window.open(m.page, "_blank"); return; }
-    if (!confirm(`Installer Oroom ${m.version} ?\n\nOroom va se fermer quelques secondes puis se rouvrir tout seul. `
+    if (!confirm(`Installer Oroom AI ${m.version} ?\n\nOroom va se fermer quelques secondes puis se rouvrir tout seul. `
                  + "Tes conversations, réglages, mémoire, brouillons et connexions sont gardés.")) return;
     e.target.disabled = true; e.target.textContent = `Téléchargement (${m.taille_mo} Mo)…`;
     try {
