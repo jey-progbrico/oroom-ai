@@ -1104,16 +1104,29 @@ async function ouvrirAssistant(etape = 1) {
     ({ 1: etapeToi, 2: etapeIA, 3: etapeDossiers, 4: etapePret })[n]();
   };
   function etapeToi() {
+    const USAGES = ["Écrire (mails, posts, courriers)", "Résumer des documents", "Apprendre, réviser", "Chercher des infos", "Organiser mon travail", "Coder", "Créer (idées, histoires)", "Traduire"];
     corps.innerHTML = `<h2>Bienvenue dans Oroom AI</h2>
-      <p class="aide-reglage">Des IA qui tournent sur ton ordinateur : gratuites, illimitées, et tes fichiers ne partent pas sur Internet. Trois questions et c'est prêt.</p>
+      <p class="aide-reglage">Des IA qui tournent sur ton ordinateur : gratuites, illimitées, et tes fichiers ne partent pas sur Internet. Quelques questions pour que les IA te connaissent dès le départ (tout est facultatif, et modifiable ensuite dans la mémoire 🧠).</p>
       <label class="champ-assistant">Ton prénom<input class="champ" id="a-prenom" maxlength="30" value="${echapper(profilServeur.prenom || prefs().prenom || "")}"></label>
+      <label class="champ-assistant">Ce que tu fais (métier, activité, études…)<input class="champ" id="a-activite" maxlength="200" placeholder="ex. artisan menuisier, étudiante en droit, retraité passionné de jardinage"></label>
+      <div class="champ-assistant">Tu veux surtout utiliser Oroom AI pour…
+        <div class="exemples-mcp" id="a-usages">${USAGES.map((u) => `<button type="button" class="puce" data-u="${echapper(u)}">${echapper(u)}</button>`).join("")}</div></div>
+      <div class="champ-assistant">Les IA te parlent…${segments("adresse", [["tu", "En te tutoyant"], ["vous", "En te vouvoyant"]], "tu")}</div>
+      <div class="champ-assistant">Tes réponses, plutôt…${segments("longueur", [["court", "Courtes"], ["detaille", "Détaillées"]], "court")}</div>
+      <div class="champ-assistant">Avec l'informatique, tu es…${segments("niveau", [["debutant", "Débutant"], ["moyen", "À l'aise"], ["avance", "Expert"]], "moyen")}</div>
+      <label class="champ-assistant">Autre chose que les IA doivent savoir ? (une info par ligne)<textarea class="champ" id="a-libre" rows="3" placeholder="ex. j'habite à Lyon&#10;j'ai deux enfants&#10;je prépare l'ouverture de ma boutique en ligne"></textarea></label>
       <div class="pied-assistant"><button class="bouton-secondaire" id="a-passer">Passer</button><button class="bouton-principal" id="a-suite">Continuer</button></div>`;
     corps.querySelector("#a-prenom").focus();
+    const choix = { adresse: "tu", longueur: "court", niveau: "moyen" };
+    brancherSegments(corps, (nom, v) => (choix[nom] = v));
+    corps.querySelectorAll("#a-usages .puce").forEach((b) => (b.onclick = () => b.classList.toggle("actif")));
     corps.querySelector("#a-passer").onclick = fini;
     corps.querySelector("#a-suite").onclick = async () => {
       const prenom = corps.querySelector("#a-prenom").value.trim();
       changerPref("prenom", prenom);
       await posterJson("/api/profil", { prenom }).catch(() => {});
+      await posterJson("/api/memoire_depart", { prenom, activite: corps.querySelector("#a-activite").value, libre: corps.querySelector("#a-libre").value,
+        usages: [...corps.querySelectorAll("#a-usages .puce.actif")].map((b) => b.dataset.u), ...choix }).catch(() => {});
       aller(2);
     };
   }

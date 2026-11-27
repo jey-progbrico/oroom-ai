@@ -653,3 +653,6 @@ body[data-theme="blanc"] #activite button, body[data-theme="gris-clair"] #activi
 .t-blanc { --b: #ededed; --p: #f7f7f7; --f: #ffffff; }
 .t-gris-clair { --b: #d9d9d9; --p: #e4e4e4; --f: #ececec; }
 .t-beige { --b: #e7dfcf; --p: #f0e9dc; --f: #f7f2e8; }
+.champ-assistant .segments, .champ-assistant .exemples-mcp { margin-top: 6px; }
+.fenetre-assistant .champ-assistant { max-width: 600px; }
+.champ-assistant textarea { resize: vertical; }

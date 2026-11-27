@@ -168,11 +168,21 @@ SYSTEME_PARTOUT = {"appdata"}
 SECRETS_EXT = {".pem", ".key", ".pfx", ".p12", ".kdbx", ".keystore", ".jks"}
 
 
+# Dossiers d'Oroom lui-même : toujours accessibles, même quand Oroom est installé sous AppData
+# (%LOCALAPPDATA%\Programs\Oroom) — sinon Brouillons et la mémoire de l'IA seraient bloqués.
+DOSSIERS_OROOM = [(RACINE / "brouillons").resolve()]
+
+
+def dans_oroom(chemin):
+    c = Path(chemin).resolve()
+    return any(c == d or d in c.parents for d in DOSSIERS_OROOM)
+
+
 def est_bloque(chemin):
     parts = [x.lower() for x in chemin.parts]
     if len(parts) > 1 and parts[1] in SYSTEME_A_LA_RACINE:
         return True
-    if any(x in SYSTEME_PARTOUT for x in parts):
+    if any(x in SYSTEME_PARTOUT for x in parts) and not dans_oroom(chemin):
         return True
     nom = parts[-1] if parts else ""
     if nom in ("pagefile.sys", "swapfile.sys", "hiberfil.sys", "documents and settings") or nom.startswith("dumpstack.log"):
@@ -626,6 +636,45 @@ def changer_priorite(demande):
 def profil():
     p = json.loads(PROFIL.read_text(encoding="utf-8")) if PROFIL.exists() else {}
     return {"prenom": p.get("prenom", ""), "configure": bool(p.get("configure"))}
+
+
+def memoire_depart(d):
+    """Réponses du questionnaire de la 1re ouverture → sections « Qui je suis » et « Comment me répondre » de la mémoire.
+    Ne remplace que les sections encore vides : une mémoire déjà écrite n'est jamais écrasée."""
+    f = fichier_memoire()
+    if not f:
+        raise PermissionError("mémoire introuvable")
+    texte = (lire_texte(f) if f.is_file() else MEMOIRE_VIERGE).replace("\r\n", "\n")   # fichier écrit par Windows (CRLF)
+    net = lambda v, n=300: re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+    qui = []
+    if net(d.get("prenom")):
+        qui.append(f"- Je m'appelle {net(d['prenom'], 30)}.")
+    if net(d.get("activite")):
+        qui.append(f"- Mon activité : {net(d['activite'])}.")
+    usages = [net(u, 60) for u in (d.get("usages") or []) if net(u, 60)][:10]
+    if usages:
+        qui.append("- J'utilise Oroom AI surtout pour : " + ", ".join(usages) + ".")
+    qui += [f"- {net(l)}" for l in str(d.get("libre") or "").splitlines() if net(l)][:15]
+    reponse = ["- Français simple et direct."]
+    reponse.append({"tu": "- Tutoie-moi.", "vous": "- Vouvoie-moi."}.get(d.get("adresse"), ""))
+    reponse.append({"court": "- Réponses courtes : l'essentiel d'abord.", "detaille": "- Réponses détaillées, avec des explications et des exemples."}.get(d.get("longueur"), ""))
+    if d.get("niveau") == "debutant":
+        reponse.append("- Je débute : explique sans jargon.")
+    elif d.get("niveau") == "avance":
+        reponse.append("- Je suis à l'aise avec l'informatique : pas besoin de tout détailler.")
+    reponse = [r for r in reponse if r]
+    change = False
+    if qui and "## Qui je suis\n-\n" in texte:
+        texte = texte.replace("## Qui je suis\n-\n", "## Qui je suis\n" + "\n".join(qui) + "\n", 1)
+        change = True
+    if "## Comment me répondre\n- Français simple et direct.\n" in texte:
+        texte = texte.replace("## Comment me répondre\n- Français simple et direct.\n", "## Comment me répondre\n" + "\n".join(reponse) + "\n", 1)
+        change = True
+    if change:
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(texte, encoding="utf-8")
+        os.replace(tmp, f)
+    return {"ok": True, "rempli": change}
 
 
 def changer_profil(demande):
@@ -1399,7 +1448,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self.envoyer_json({"ok": True})
             return self.envoyer_json({"erreur": "action inconnue"}, 400)
         if self.path in ("/api/terminal", "/api/explorateur", "/api/reglages", "/api/connecteurs", "/api/roles", "/api/dossiers",
-                         "/api/profil", "/api/annuler", "/api/atelier", "/api/priorite", "/api/choisir"):
+                         "/api/profil", "/api/annuler", "/api/atelier", "/api/priorite", "/api/choisir", "/api/memoire_depart"):
             try:
                 demande = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
                 if self.path == "/api/terminal":
@@ -1414,6 +1463,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self.envoyer_json(gerer_dossier(demande))
                 if self.path == "/api/profil":
                     return self.envoyer_json(changer_profil(demande))
+                if self.path == "/api/memoire_depart":
+                    return self.envoyer_json(memoire_depart(demande))
                 if self.path == "/api/annuler":
                     return self.envoyer_json(annuler(demande.get("id")))
                 if self.path == "/api/atelier":

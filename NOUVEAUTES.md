@@ -3,6 +3,11 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.3
+
+- Correction : la mémoire des IA (🧠) et le dossier Brouillons étaient inaccessibles dans la version installée (« dossier système bloqué »). Ils sont désormais toujours accessibles.
+- À la première ouverture, quelques questions facultatives (activité, usages, tutoiement, longueur des réponses, niveau en informatique…) remplissent la mémoire : les IA te connaissent dès le départ. Pour le refaire : Aide › Première configuration.
+
 ## 2026.11.2
 
 - Oroom s'appelle désormais Oroom AI partout (fenêtre, raccourcis, À propos).
