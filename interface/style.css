@@ -259,6 +259,10 @@ pre.diff span { display: inline-block; width: 16px; color: var(--doux); user-sel
 
 /* ---------- photos et documents ---------- */
 .signature-oroom { display: inline-block; margin-top: 6px; font-size: 11.5px; color: var(--doux, #8a8a8a); letter-spacing: .2px; }
+#banniere-maj { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 7px 14px; font-size: 13px;
+  background: var(--carte); border-bottom: 1px solid var(--ligne); }
+#banniere-maj > span { margin-right: auto; }
+#banniere-maj .notes-maj { flex-basis: 100%; max-height: 220px; overflow: auto; font-size: 12.5px; padding: 4px 2px; }
 #file-attente { display: flex; flex-direction: column; gap: 4px; margin: 0 12px 6px; font-size: 12px; }
 .en-file { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px dashed var(--ligne); border-radius: 8px; color: var(--texte); }
 .en-file button { margin-left: auto; background: none; border: none; color: inherit; opacity: .6; cursor: pointer; padding: 0 2px; }

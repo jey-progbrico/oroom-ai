@@ -47,6 +47,7 @@ import integrite
 import integres
 import coffre
 import distant
+import mises_a_jour
 import subprocess
 
 PORT = int(os.environ.get("ATELIER_PORT", 8800))   # le lanceur en choisit un autre si 8800 est déjà pris
@@ -68,6 +69,7 @@ ATELIER_DEFAUT = {
     "ne_jamais_modifier": [],        # [{"type": "dossier"|"fichier", "motif": "...", "pourquoi": "..."}]
     "sujets_prives": [],             # mots jamais envoyés au moteur de recherche (noms de projets, clients…)
     "recherche_internet": True,      # recherche automatique quand la question en a besoin
+    "verifier_mises_a_jour": True,   # demander à GitHub s'il existe une version plus récente (au plus toutes les 6 h)
     "garder_charge_min": 30,         # une IA reste prête N minutes après la dernière question
     "contexte": 8192,                # mémoire de conversation (en jetons) pour la discussion
     "ia_en_parallele": 0,            # demandes traitées en même temps par une IA ; 0 = auto selon la carte (au redémarrage)
@@ -540,7 +542,7 @@ def annuler(ident):
 
 ATELIER_LIBELLES = {
     "ne_jamais_modifier": "Liste « Ne jamais modifier »", "sujets_prives": "Sujets privés",
-    "recherche_internet": "Recherche Internet automatique", "garder_charge_min": "Durée où une IA reste prête",
+    "recherche_internet": "Recherche Internet automatique", "verifier_mises_a_jour": "Vérification des mises à jour", "garder_charge_min": "Durée où une IA reste prête",
     "contexte": "Mémoire de conversation", "ia_en_parallele": "IA en parallèle",
     "dossier_ia": "Dossier des IA", "exemples_equipe": "Exemples du mode équipe",
 }
@@ -558,7 +560,7 @@ def changer_atelier(demande):
     elif cle in ("sujets_prives", "exemples_equipe"):
         valeur = [str(x).strip()[:300] for x in (valeur or []) if str(x).strip()][:50]
         resume = ", ".join(valeur)[:80] or "vide"
-    elif cle == "recherche_internet":
+    elif cle in ("recherche_internet", "verifier_mises_a_jour"):
         valeur = bool(valeur)
         resume = "activée" if valeur else "désactivée"
     elif cle == "dossier_ia":
@@ -1217,6 +1219,14 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self.envoyer_json({**reglage_atelier(), "ia_en_parallele_actuel": int(os.environ.get("OROOM_PARALLELE") or 0)})
         if chemin == "/api/priorite":
             return self.envoyer_json(priorite_etat())
+        if chemin == "/api/mise_a_jour":   # nouvelle version publiée sur GitHub ? (seulement si le réglage est actif)
+            if not reglage_atelier("verifier_mises_a_jour"):
+                return self.envoyer_json({"disponible": False, "coupe": True})
+            try:
+                info = mises_a_jour.verifier(version_atelier()["publique"], forcer=q.get("forcer") == "1")
+                return self.envoyer_json({**info, "installable": (RACINE / "python" / "pythonw.exe").exists()})
+            except Exception as e:
+                return self.envoyer_json({"disponible": False, "erreur": f"GitHub injoignable : {e}"})
         if chemin == "/api/historique":
             return self.envoyer_json(historique())
         if chemin == "/api/conseil":   # configuration conseillée pour CE PC (liste en ligne + matériel)
@@ -1404,6 +1414,11 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self.envoyer_json(choisir_chemin(demande))
                 return self.envoyer_json(gerer_connecteur(demande))
             except (PermissionError, ValueError, KeyError) as e:
+                return self.envoyer_json({"erreur": str(e)}, 400)
+        if self.path == "/api/mise_a_jour":   # « Mettre à jour » : télécharge et lance l'installateur officiel
+            try:
+                return self.envoyer_json(mises_a_jour.installer(RACINE, version_atelier()["publique"]))
+            except Exception as e:
                 return self.envoyer_json({"erreur": str(e)}, 400)
         if self.path == "/api/precision":  # message ajouté pendant une mission : lu par l'agent à l'étape suivante
             demande = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")

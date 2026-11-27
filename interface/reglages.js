@@ -264,11 +264,17 @@ async function afficherConfidentialite(zone) {
   try { a = await lireAtelier(); } catch { if (boite) boite.innerHTML = `<p class="erreur">Ferme et rouvre Oroom pour ce réglage.</p>`; return; }
   boite.innerHTML = `${ligneReglage("Recherche Internet automatique", "Quand une question demande une info récente (prix, actualité…).",
                        `<button class="bascule" id="r-internet">${interrupteur(a.recherche_internet)}</button>`)}
+    ${ligneReglage("Vérifier les mises à jour", "Oroom demande à GitHub s'il existe une version plus récente (rien d'autre n'est envoyé) et te prévient.",
+                       `<button class="bascule" id="r-maj">${interrupteur(a.verifier_mises_a_jour)}</button>`)}
     ${ligneReglage("Sujets privés", "Mots jamais envoyés au moteur de recherche (noms de projets, de clients…), séparés par des virgules.",
                    `<input class="champ large-champ" id="r-sujets" value="${echapper(a.sujets_prives.join(", "))}">`)}`;
   boite.querySelector("#r-internet").onclick = async (e) => {
     const r = await changerAtelier("recherche_internet", !a.recherche_internet); a.recherche_internet = r.recherche_internet;
     e.currentTarget.innerHTML = interrupteur(a.recherche_internet);
+  };
+  boite.querySelector("#r-maj").onclick = async (e) => {
+    const r = await changerAtelier("verifier_mises_a_jour", !a.verifier_mises_a_jour); a.verifier_mises_a_jour = r.verifier_mises_a_jour;
+    e.currentTarget.innerHTML = interrupteur(a.verifier_mises_a_jour);
   };
   boite.querySelector("#r-sujets").onchange = (e) => changerAtelier("sujets_prives", e.target.value.split(",")).catch((x) => toast(x.message));
 }

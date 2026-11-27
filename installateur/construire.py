@@ -24,7 +24,11 @@ RACINE = ICI.parent
 CACHE, CONSTRUIT, SORTIE = ICI / "cache", ICI / "construit", ICI / "sortie"
 PY_ZIP = CACHE / "python-3.12.10-embed-amd64.zip"
 PY_PC = Path(sys.base_prefix)   # Python complet du PC (même version), pour tkinter
-ISCC = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Inno Setup 6" / "ISCC.exe"
+# Inno Setup : installé pour l'utilisateur (PC de l'auteur) ou pour tous (serveur de fabrication GitHub), ou variable ISCC
+ISCC = next((c for c in (Path(os.environ.get("ISCC", "")),
+                         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Inno Setup 6" / "ISCC.exe",
+                         Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe")
+             if c.name == "ISCC.exe" and c.is_file()), Path("ISCC.exe"))
 # Clé SECRÈTE de l'auteur (jamais dans Git) : signe les versions officielles (voir integrite.py)
 CLE_SIGNATURE = Path(os.environ["LOCALAPPDATA"]) / "SOBRIK" / "oroom-cle-signature.txt"
 PAS_LIVRES = (".gitignore", "installateur/", "outils/")
@@ -39,7 +43,9 @@ def verifier():
     manque = []
     if sys.version_info[:3] != (3, 12, 10):
         manque.append(f"lancer avec Python 3.12.10 (ici {sys.version.split()[0]})")
-    for p in (PY_ZIP, CACHE / "roues", ISCC, PY_PC / "Lib" / "tkinter", PY_PC / "tcl" / "tcl8.6", CLE_SIGNATURE):
+    if not os.environ.get("OROOM_CLE_SIGNATURE") and not CLE_SIGNATURE.exists():
+        manque.append(f"clé de signature introuvable : {CLE_SIGNATURE} (ou variable OROOM_CLE_SIGNATURE)")
+    for p in (PY_ZIP, CACHE / "roues", ISCC, PY_PC / "Lib" / "tkinter", PY_PC / "tcl" / "tcl8.6"):
         if not p.exists():
             manque.append(f"introuvable : {p}")
     if manque:
@@ -64,7 +70,8 @@ def signer_oroom(copies, version):
     """Liste signée des fichiers livrés (integrite.json) : sans elle, « À propos » n'affiche pas la signature de l'auteur."""
     sys.path.insert(0, str(RACINE))
     import integrite
-    secret = bytes.fromhex(CLE_SIGNATURE.read_text(encoding="utf-8").split()[-1])
+    # Sur le serveur de fabrication GitHub : clé fournie par le secret OROOM_CLE_SIGNATURE (jamais dans le code)
+    secret = bytes.fromhex((os.environ.get("OROOM_CLE_SIGNATURE") or CLE_SIGNATURE.read_text(encoding="utf-8")).split()[-1])
     if integrite.cle_publique(secret).hex() != integrite.CLE_PUBLIQUE:
         sys.exit("La clé de signature ne correspond pas à la clé publique d'integrite.py.")
     liste = integrite.fabriquer_liste(CONSTRUIT, copies, version, secret)

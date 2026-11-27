@@ -42,6 +42,8 @@ Installation (une seule fois) : `python -m venv .venv` puis `.venv\Scripts\pytho
 | `config/modeles.json` | Catalogue des IA : rôle (lu par l'aiguilleur), vitesse, paires compatibles |
 | `interface/` | La page (HTML, CSS, JS). Conversations gardées dans le navigateur |
 | `integrite.py` | Signature d'origine : « Créé par SOBRIK » dans À propos seulement sur une copie officielle intacte (liste signée par `installateur/construire.py`) |
+| `mises_a_jour.py` | Vérifie la dernière version publiée sur GitHub et l'installe en un clic (réglages gardés) |
+| `NOUVEAUTES.md` · `outils/publier.py` | Nouveautés de chaque version ; publication d'une version sur le dépôt public (GitHub fabrique alors l'installateur : `.github/workflows/installateur.yml`) |
 | `installateur/` | `construire.py` fabrique `sortie/Installer-Oroom-AI-<version>.exe` (Python portable + bibliothèques + Inno Setup, recette `oroom.iss`, conditions `conditions.txt`) |
 | `interface/logo.svg` · `outils/dessiner_logo.py` | Logo d'Oroom (source) ; le script refait `interface/icone.ico` et `interface/logo.png` |
 | `outils/banc_essai.py` | Mesure chaque IA sur la carte → `banc_essai.json` à côté du dossier des IA |

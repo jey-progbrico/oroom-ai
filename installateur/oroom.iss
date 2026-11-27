@@ -60,6 +60,8 @@ Name: "{userdesktop}\Oroom"; Filename: "{app}\python\pythonw.exe"; Parameters: "
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; Description: "Ouvrir Oroom maintenant"; Flags: postinstall nowait skipifsilent
+; Mise à jour lancée depuis Oroom (/SILENT /MAJ) : Oroom se rouvre tout seul à la fin
+Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\lancer.pyw"""; WorkingDir: "{app}"; Flags: nowait; Check: EstMiseAJour
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\python"
@@ -69,6 +71,11 @@ Type: filesandordirs; Name: "{app}\__pycache__"
 var
   PageOllama: TInputOptionWizardPage;
   Telechargement: TDownloadWizardPage;
+
+function EstMiseAJour: Boolean;
+begin
+  Result := Pos('/MAJ', UpperCase(GetCmdTail)) > 0;
+end;
 
 function OllamaPresent: Boolean;
 begin

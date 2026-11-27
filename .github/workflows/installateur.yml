@@ -1,0 +1,55 @@
+# Fabrication automatique de l'installateur sur les serveurs de GitHub, à chaque version publiée (étiquette vX.Y.Z).
+# Résultat : une « Release » avec Installer-Oroom-AI-<version>.exe et Installer-Oroom-AI.exe (nom fixe, pour le lien
+# « dernière version » du site), les nouveautés (NOUVEAUTES.md) et les empreintes SHA-256.
+# Secret nécessaire (Settings › Secrets and variables › Actions) : OROOM_CLE_SIGNATURE = clé secrète de signature d'origine.
+name: Installateur
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  construire:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+
+      - name: Vérifier que l'étiquette correspond au fichier VERSION
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Étiquette ${{ github.ref_name }} différente de VERSION ($version)" }
+
+      - name: Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Python portable et bibliothèques
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force installateur/cache | Out-Null
+          Invoke-WebRequest https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip -OutFile installateur/cache/python-3.12.10-embed-amd64.zip
+          python -m pip wheel -q -r requirements.txt -w installateur/cache/roues
+
+      - name: Fabriquer l'installateur
+        env:
+          OROOM_CLE_SIGNATURE: ${{ secrets.OROOM_CLE_SIGNATURE }}
+        run: python installateur/construire.py
+
+      - name: Nom fixe et notes de version
+        shell: pwsh
+        run: |
+          Copy-Item (Get-ChildItem installateur/sortie/Installer-Oroom-AI-*.exe | Select-Object -First 1).FullName installateur/sortie/Installer-Oroom-AI.exe
+          python outils/notes_version.py | Out-File -Encoding utf8 notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Oroom AI ${{ github.ref_name }}
+          body_path: notes.md
+          files: installateur/sortie/*.exe

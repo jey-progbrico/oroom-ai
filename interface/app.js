@@ -995,3 +995,35 @@ document.querySelectorAll(".poignee").forEach((p) => p.addEventListener("mousedo
 }));
 
 demarrer();
+verifierMiseAJour();
+
+// ================================================================== mise à jour disponible
+// Bannière discrète en haut : nouveautés, « Mettre à jour » (installateur officiel, réglages gardés) ou « Plus tard ».
+async function verifierMiseAJour() {
+  let m;
+  try { m = await (await fetch("/api/mise_a_jour")).json(); } catch { return; }
+  if (!m?.disponible || localStorage.getItem("oroom_maj_plus_tard") === m.version) return;
+  const b = document.createElement("div");
+  b.id = "banniere-maj";
+  b.innerHTML = `<span>✨ <b>Oroom ${echapper(m.version)}</b> est disponible <span class="doux">(tu as la ${echapper(m.actuelle)})</span></span>
+    <button class="bouton-secondaire" data-a="notes">Quoi de neuf ?</button>
+    <button class="bouton-principal" data-a="installer">${m.installable ? "Mettre à jour" : "Voir sur GitHub"}</button>
+    <button class="bouton-secondaire" data-a="plus-tard">Plus tard</button>
+    <div class="notes-maj" hidden>${rendu(m.notes || "Pas de détail pour cette version.")}
+      <p class="doux petit">Tes conversations, réglages, mémoire, brouillons et connexions sont gardés.</p></div>`;
+  document.body.prepend(b);
+  b.querySelector('[data-a="notes"]').onclick = () => (b.querySelector(".notes-maj").hidden ^= true);
+  b.querySelector('[data-a="plus-tard"]').onclick = () => { localStorage.setItem("oroom_maj_plus_tard", m.version); b.remove(); };
+  b.querySelector('[data-a="installer"]').onclick = async (e) => {
+    if (!m.installable) { window.open(m.page, "_blank"); return; }
+    if (!confirm(`Installer Oroom ${m.version} ?\n\nOroom va se fermer quelques secondes puis se rouvrir tout seul. `
+                 + "Tes conversations, réglages, mémoire, brouillons et connexions sont gardés.")) return;
+    e.target.disabled = true; e.target.textContent = `Téléchargement (${m.taille_mo} Mo)…`;
+    try {
+      const r = await fetch("/api/mise_a_jour", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.erreur || "échec");
+      e.target.textContent = "Installation… Oroom va se rouvrir";
+    } catch (err) { e.target.disabled = false; e.target.textContent = "Mettre à jour"; toast("Mise à jour impossible : " + err.message); }
+  };
+}
