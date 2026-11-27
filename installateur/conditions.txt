@@ -1,0 +1,55 @@
+OROOM AI — VERSION D'ESSAI (BÊTA PRIVÉE)
+
+Merci d'essayer Oroom. Lis ces quelques points avant d'installer.
+
+
+1. CE QU'EST OROOM
+
+Oroom est une interface pour discuter avec des intelligences artificielles qui tournent sur ton propre PC, grâce au moteur gratuit Ollama. Tes questions, tes fichiers et tes conversations restent sur ton ordinateur : ils ne sont envoyés à aucun service d'IA en ligne.
+
+Oroom est fourni gratuitement, en l'état, pour un essai. C'est une version bêta : des bugs sont possibles. Garde une copie de tes fichiers importants. L'auteur ne peut être tenu responsable d'une perte de données ou d'un dommage lié à son utilisation.
+
+Les IA peuvent se tromper. Vérifie toujours ce qu'elles affirment avant de t'en servir (chiffres, conseils juridiques, médicaux, financiers…).
+
+
+2. CE QUI PASSE PAR INTERNET
+
+Oroom fonctionne sans Internet, sauf pour ces usages précis :
+- Recherche sur Internet (désactivable dans Paramètres) : quand une question a besoin d'informations récentes, Oroom envoie une courte requête au moteur DuckDuckGo, puis lit les pages trouvées. Les sujets que tu déclares privés ne sont jamais envoyés.
+- Catalogue et téléchargement des IA : la liste des IA disponibles et leur téléchargement viennent du site d'Ollama (ollama.com).
+- Installation d'Ollama : si Ollama n'est pas déjà sur ce PC, l'installateur peut le télécharger depuis ollama.com.
+- Connecteur GitHub (seulement si tu le branches) : tu autorises Oroom sur le site de GitHub avec un code ; Oroom garde une clé d'accès chiffrée sur ce PC et échange avec GitHub pour lire tes projets (chaque action qui modifie quelque chose t'est montrée avant).
+- Connecteur Notion (seulement si tu le branches) : tu te connectes sur le site de Notion et tu choisis les pages auxquelles Oroom a accès ; Oroom garde une clé d'accès chiffrée sur ce PC et échange avec Notion pour lire ou modifier ces pages (chaque modification t'est montrée avant).
+- Connecteurs Mail et Agenda (seulement si tu les branches) : Oroom se connecte à TA messagerie et à TON agenda pour les lire. Le mot de passe ou le lien privé reste sur ce PC, chiffré par Windows, et n'est envoyé qu'à ton fournisseur de mail ou d'agenda. Les mails et rendez-vous lus sont traités par l'IA locale, sur ton PC.
+
+Oroom n'envoie aucune statistique, aucun suivi d'utilisation et aucune donnée personnelle à son auteur.
+
+
+3. CE QUI EST INSTALLÉ
+
+- Oroom, dans ton dossier personnel (aucun droit administrateur nécessaire).
+- Une copie de Python, utilisée uniquement par Oroom.
+- Si tu l'acceptes : le moteur Ollama (logiciel séparé, licence MIT, https://ollama.com).
+
+Tes réglages, ta mémoire et tes brouillons sont gardés lors des mises à jour. À la désinstallation, Oroom te demande si tu veux les supprimer. Ollama et les IA téléchargées se désinstallent à part (Paramètres Windows › Applications).
+
+
+4. LICENCES
+
+Oroom est un logiciel libre (open source) sous licence MIT, créé par SOBRIK (texte complet : fichier LICENSE du dossier d'installation ; code source : https://github.com/jey-progbrico/oroom-ai). Une copie modifiée n'est plus la version officielle : Oroom retire alors de lui-même la mention de son auteur dans « À propos », et une telle copie ne doit pas être présentée comme venant de SOBRIK.
+
+Chaque IA que tu télécharges a sa propre licence (Llama, Gemma, Qwen, Mistral…), indiquée sur sa page ollama.com. Tu t'engages à la respecter.
+
+Oroom utilise ces logiciels libres. Leurs licences complètes sont fournies dans le dossier d'installation (python\LICENSE.txt, python\Lib\site-packages\*.dist-info, interface\vendor\LICENCE-xterm.txt) :
+- Python 3.12 — Python Software Foundation License
+- Tcl/Tk — licence BSD
+- pywebview — BSD 3 clauses ; pythonnet, clr_loader — MIT ; bottle, proxy_tools, cffi — MIT ; pycparser — BSD
+- xterm.js — MIT
+- pypdf — BSD ; pypdfium2 — Apache 2.0 / BSD 3 clauses (PDFium : BSD)
+- Pillow — licence MIT-CMU
+- openpyxl, et_xmlfile — MIT ; xlrd, XlsxWriter — BSD
+- python-docx, python-pptx — MIT ; lxml — BSD ; odfpy — Apache 2.0
+- pywinpty — MIT ; typing_extensions, defusedxml — PSF
+
+
+En cliquant sur « J'accepte », tu confirmes avoir lu ces conditions.

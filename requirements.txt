@@ -1,0 +1,12 @@
+# Bibliothèques d'Oroom (dans .venv pour le développement, dans python une fois installé)
+pypdf==6.*
+pypdfium2==4.*
+pillow==11.*
+openpyxl==3.*
+xlrd==2.*
+python-docx==1.*
+python-pptx==1.*
+odfpy==1.*
+pywinpty>=3.1
+# Fenêtre d'application (WebView2)
+pywebview==6.*

@@ -1,0 +1,31 @@
+{
+  "_lisezmoi": "PRIORITÉ AUX JEUX ET LOGICIELS LOURDS. Toutes les 5 s, l'Atelier regarde les programmes lancés. Si l'un d'eux vient d'un dossier de jeux, ou fait partie des logiciels lourds, ou si la mémoire libre passe sous le seuil : les IA sont déchargées (carte graphique + mémoire libérées) et l'Atelier se met en pause jusqu'à la fermeture du programme. Les morceaux de chemin s'écrivent en minuscules.",
+  "dossiers_jeux": [
+    "\\steamapps\\common\\",
+    "\\epic games\\",
+    "\\gog games\\",
+    "\\xboxgames\\",
+    "\\ea games\\",
+    "\\riot games\\",
+    "\\ubisoft game launcher\\games\\",
+    "\\battle.net\\",
+    "\\gaijin\\"
+  ],
+  "sauf": [
+    "\\epic games\\launcher\\",
+    "\\gaijin\\program files (x86)\\netagent\\",
+    "\\steamapps\\common\\steamworks shared\\",
+    "\\steamapps\\common\\steam controller configs\\"
+  ],
+  "logiciels_lourds": [
+    "resolve.exe",
+    "adobe premiere pro.exe",
+    "afterfx.exe",
+    "blender.exe",
+    "obs64.exe",
+    "photoshop.exe",
+    "unity.exe",
+    "unrealeditor.exe"
+  ],
+  "memoire_libre_min_go": 3
+}

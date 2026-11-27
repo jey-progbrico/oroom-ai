@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+brouillons/
+versions/
+.venv/
+config/mcp.json
+config/profil.json
+config/historique.json
+config/atelier.json
+# Réglages de l'utilisateur (créés depuis config/defaut à la première ouverture)
+config/agent.json
+config/dossiers.json
+config/modeles.json
+config/priorite.json
+# Fabrication de l'installateur (installateur/construire.py)
+installateur/cache/
+installateur/construit/
+installateur/sortie/

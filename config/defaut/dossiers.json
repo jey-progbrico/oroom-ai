@@ -1,0 +1,28 @@
+{
+  "_lisezmoi": "Dossiers affichés dans l'Atelier. Lecture partout, sauf ce que serveur.py bloque (Windows, programmes, AppData, fichiers de secrets). Écriture UNIQUEMENT après clic Accepter, sauf zones protégées (Paramètres › Dossiers). Copie de secours dans versions/ avant chaque écrasement. Pour chaque racine, le premier chemin qui existe est utilisé ; un chemin relatif part du dossier de l'Atelier.",
+  "racines": [
+    {
+      "id": "brouillons",
+      "nom": "Brouillons",
+      "chemins": [
+        "brouillons"
+      ]
+    }
+  ],
+  "memoire": {
+    "racine": "brouillons",
+    "chemin": "memoire.md"
+  },
+  "ignorer": [
+    "node_modules",
+    ".git",
+    ".next",
+    ".expo",
+    "__pycache__",
+    ".turbo",
+    "dist",
+    "build",
+    ".venv",
+    "desktop.ini"
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "_lisezmoi": "Catalogue des IA. 'role' = ce que l'aiguilleur lit pour choisir (ne pas reformuler sans retester). 'pour_toi' = description affichée dans le panneau « Les IA ». 'jamais_auto' = jamais choisie (trop lente). 'paire_carte' / 'parallele_processeur' = mesures du banc d'essai, plus utilisées par l'interface.",
+  "aiguilleur": {
+    "modele": "qwen3.5:2b",
+    "sur_processeur": true
+  },
+  "defaut": "gemma4:12b",
+  "modeles": [
+    {
+      "id": "gemma4:12b",
+      "nom": "Gemma 4 · 12B",
+      "categorie": "redaction",
+      "role": "discussion générale, rédaction courte (mail, post, message), résumer ou expliquer un texte ou un fichier joint, traduction, reformulation, analyse d'images",
+      "vitesse": "rapide",
+      "reflexion": false,
+      "images": true,
+      "paire_carte": [],
+      "parallele_processeur": false,
+      "pour_toi": "L'IA du quotidien : mails, posts, messages, résumés de fichiers, traductions. Elle comprend aussi les images."
+    },
+    {
+      "id": "qwen3.6:35b-a3b",
+      "nom": "Qwen 3.6 · 35B",
+      "categorie": "reflexion",
+      "role": "comparer des options, recommander, décider, stratégie, planifier un projet ou un lancement, analyser un problème complexe, raisonnement en plusieurs étapes",
+      "vitesse": "correcte",
+      "reflexion": true,
+      "images": true,
+      "paire_carte": [],
+      "parallele_processeur": false,
+      "pour_toi": "La stratège : comparer des options, décider, planifier un lancement. Réfléchit avant de répondre, donc plus lente."
+    },
+    {
+      "id": "gemma4:26b",
+      "nom": "Gemma 4 · 26B",
+      "categorie": "redaction_soignee",
+      "role": "écrire de zéro un long texte de plus de 500 mots destiné à être publié (article de blog, page de site)",
+      "vitesse": "correcte",
+      "reflexion": false,
+      "images": true,
+      "paire_carte": [],
+      "parallele_processeur": false,
+      "pour_toi": "La plume : longs textes à publier (article de blog, page de site). Plus lente, mais plus soignée."
+    },
+    {
+      "id": "mimo-v2.6:9b",
+      "nom": "MiMo 2.6 · 9B",
+      "categorie": "code",
+      "role": "programmation, code, scripts, formules Excel, expressions régulières, erreurs informatiques",
+      "vitesse": "rapide",
+      "reflexion": false,
+      "images": false,
+      "paire_carte": [],
+      "parallele_processeur": false,
+      "pour_toi": "La technicienne : code, scripts, formules Excel, messages d'erreur."
+    },
+    {
+      "id": "qwen3.5:9b",
+      "nom": "Qwen 3.5 · 9B",
+      "categorie": "logique",
+      "role": "logique et raisonnement de taille moyenne, questions factuelles, explications pas à pas",
+      "vitesse": "rapide",
+      "reflexion": true,
+      "images": true,
+      "paire_carte": [],
+      "parallele_processeur": true,
+      "pour_toi": "La logicienne : questions factuelles, explications pas à pas, petits raisonnements."
+    },
+    {
+      "id": "qwen3.5:4b",
+      "nom": "Qwen 3.5 · 4B",
+      "categorie": "rapide",
+      "role": "petite question rapide, salutation, définition, réponse courte",
+      "vitesse": "tres_rapide",
+      "reflexion": false,
+      "images": true,
+      "paire_carte": [
+        "gemma4:e4b"
+      ],
+      "parallele_processeur": true,
+      "pour_toi": "L'éclair : petites questions, définitions, réponses en une phrase."
+    },
+    {
+      "id": "gemma4:e4b",
+      "nom": "Gemma 4 · E4B",
+      "categorie": "legere",
+      "role": "IA légère et très rapide (future voix et maison)",
+      "vitesse": "tres_rapide",
+      "reflexion": false,
+      "images": true,
+      "paire_carte": [
+        "qwen3.5:4b"
+      ],
+      "parallele_processeur": true,
+      "pour_toi": "La légère : très rapide, réservée à la future voix et à la maison connectée."
+    }
+  ]
+}

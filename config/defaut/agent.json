@@ -1,0 +1,14 @@
+{
+  "_lisezmoi": "Réglages de l'agent (mode 👥 Équipe). ÉVOLUTIF : avec une plus grosse carte graphique, mettre une IA plus forte dans 'modele' (après l'avoir mesurée avec outils/banc_essai.py) et augmenter 'contexte'. 'outils_paralleles' = nombre de lectures (fichiers, pages web) lancées en même temps ; sans effet sur la carte graphique (l'IA, elle, réfléchit une étape à la fois).",
+  "modele": "gemma4:12b",
+  "reflexion": false,
+  "contexte": 16384,
+  "max_etapes": 20,
+  "plan_avant": true,
+  "plan_etapes_max": 6,
+  "_plan": "plan_avant : l'agent explore en lecture seule puis te montre son plan (à valider, corriger ou refuser) avant toute modification ; une simple question reçoit directement sa réponse. plan_etapes_max = nombre de repérages avant d'écrire le plan.",
+  "outils_paralleles": 3,
+  "commande_delai_max_s": 120,
+  "lecture_max_caracteres": 12000,
+  "attente_validation_min": 15
+}
