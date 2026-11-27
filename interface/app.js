@@ -996,13 +996,14 @@ document.querySelectorAll(".poignee").forEach((p) => p.addEventListener("mousedo
 
 demarrer();
 verifierMiseAJour();
+setInterval(verifierMiseAJour, 15 * 60 * 1000);   // tous les quarts d'heure tant qu'Oroom est ouvert
 
 // ================================================================== mise à jour disponible
 // Bannière discrète en haut : nouveautés, « Mettre à jour » (installateur officiel, réglages gardés) ou « Plus tard ».
 async function verifierMiseAJour() {
   let m;
   try { m = await (await fetch("/api/mise_a_jour")).json(); } catch { return; }
-  if (!m?.disponible || localStorage.getItem("oroom_maj_plus_tard") === m.version) return;
+  if (!m?.disponible || localStorage.getItem("oroom_maj_plus_tard") === m.version || document.querySelector("#banniere-maj")) return;
   const b = document.createElement("div");
   b.id = "banniere-maj";
   b.innerHTML = `<span>✨ <b>Oroom AI ${echapper(m.version)}</b> est disponible <span class="doux">(tu as la ${echapper(m.actuelle)})</span></span>

@@ -275,7 +275,7 @@ async function afficherConfidentialite(zone) {
   try { a = await lireAtelier(); } catch { if (boite) boite.innerHTML = `<p class="erreur">Ferme et rouvre Oroom pour ce réglage.</p>`; return; }
   boite.innerHTML = `${ligneReglage("Recherche sur Internet", "Quand une question demande une info récente (prix, actualité, météo…), Oroom AI envoie une courte recherche à DuckDuckGo et lit les pages trouvées. Coupé : les IA répondent seulement avec ce qu'elles savent.",
                        `<button class="bascule" id="r-internet">${interrupteur(a.recherche_internet)}</button>`)}
-    ${ligneReglage("Vérifier les mises à jour", "Oroom demande à GitHub s'il existe une version plus récente (rien d'autre n'est envoyé) et te prévient.",
+    ${ligneReglage("Vérifier les mises à jour", "À l'ouverture puis tous les quarts d'heure, Oroom demande à GitHub s'il existe une version plus récente (rien d'autre n'est envoyé) et te prévient.",
                        `<button class="bascule" id="r-maj">${interrupteur(a.verifier_mises_a_jour)}</button>`)}
     ${ligneReglage("Sujets privés", "Mots jamais envoyés au moteur de recherche (noms de projets, de clients…), séparés par des virgules.",
                    `<input class="champ large-champ" id="r-sujets" value="${echapper(a.sujets_prives.join(", "))}">`)}`;
@@ -454,7 +454,7 @@ async function ongletDossiers(zone) {
     if (!chemin) return;
     const nom = prompt("Nom affiché dans l'explorateur :", chemin.split("\\").filter(Boolean).pop());
     if (nom === null) return;
-    try { afficherDossiers(zone, await posterJson("/api/dossiers", { action: "ajouter", nom, chemin })); chargerRacines(); toast("Dossier ajouté"); }
+    try { afficherDossiers(zone, await ajouterDossier(nom, chemin)); chargerRacines(); toast("Dossier ajouté"); }
     catch (e) { toast(e.message); }
   };
   zone.querySelector("#p-parcourir").onclick = async () => {
@@ -464,6 +464,32 @@ async function ongletDossiers(zone) {
   };
   try { afficherDossiers(zone, await (await fetch("/api/dossiers")).json()); }
   catch { zone.querySelector("#d-liste").innerHTML = `<p class="erreur">Serveur à redémarrer (ferme et rouvre Oroom).</p>`; }
+}
+// Dossier des IA : choisi dans la fenêtre Windows, appliqué tout de suite (variable OLLAMA_MODELS + Ollama relancé).
+async function changerDossierIA(bouton) {
+  const c = await parcourir("dossier", "Dossier où ranger les IA (choisis un disque avec de la place)");
+  if (!c) return null;
+  const texte = bouton.textContent;
+  bouton.disabled = true; bouton.textContent = "Changement…";
+  try {
+    const r = await posterJson("/api/dossier_ia", { chemin: c });
+    toast(`IA rangées dans ${r.dossier} (${r.ia} IA, ${String(r.go).replace(".", ",")} Go)`);
+    if (r.ia_ancien) alert(`Tes ${r.ia_ancien} IA déjà téléchargées (${String(r.go_ancien).replace(".", ",")} Go) sont restées dans l'ancien dossier :\n${r.ancien}\n\n`
+      + "Pour les garder sans les retélécharger : ferme Oroom, déplace le contenu de cet ancien dossier dans le nouveau, puis rouvre Oroom. Sinon, retélécharge-les depuis Paramètres › Les IA.");
+    etat.catalogue = await (await fetch("/api/catalogue")).json();
+    return r;
+  } catch (e) { toast("Dossier des IA : " + e.message); return null; }
+  finally { bouton.disabled = false; bouton.textContent = texte; }
+}
+
+// Ajout d'un dossier ; s'il est dans AppData (exception possible), avertissement puis confirmation.
+async function ajouterDossier(nom, chemin) {
+  try { return await posterJson("/api/dossiers", { action: "ajouter", nom, chemin }); }
+  catch (e) {
+    if (!e.message.startsWith("APPDATA|")) throw e;
+    if (!confirm("⚠ " + e.message.slice(8) + "\n\nAutoriser ce dossier ?")) throw new Error("Dossier non ajouté.");
+    return posterJson("/api/dossiers", { action: "ajouter", nom, chemin, confirme_appdata: true });
+  }
 }
 function afficherDossiers(zone, d) {
   const boite = zone.querySelector("#d-liste");
@@ -478,7 +504,7 @@ function afficherDossiers(zone, d) {
     }));
   }
   boite.innerHTML = `<table class="tableau">${d.racines.map((r, i) => `<tr data-id="${r.id}">
-      <td><b class="nom-dossier">${echapper(r.nom)}</b><div class="doux petit">${echapper(r.chemin)}${r.trouve ? "" : " — ⚠ introuvable sur ce PC"}</div></td>
+      <td><b class="nom-dossier">${echapper(r.nom)}</b><div class="doux petit">${echapper(r.chemin)}${r.trouve ? "" : " — ⚠ introuvable sur ce PC"}${r.appdata ? " — exception AppData autorisée par toi" : ""}</div></td>
       <td class="actions-ia">${i ? `<button class="bouton-secondaire" data-a="monter" title="Monter">↑</button>` : ""}
         <button class="bouton-secondaire" data-a="renommer">Renommer</button>
         ${r.fixe ? "" : `<button class="bouton-secondaire danger" data-a="supprimer">Retirer</button>`}</td></tr>`).join("")}</table>`;
@@ -1015,20 +1041,16 @@ async function ongletAvance(zone) {
                    + "Chaque place réserve de la mémoire sur la carte : trop de places et l'IA ralentit. Auto = selon ta carte"
                    + (a.ia_en_parallele_actuel ? ` (en ce moment : ${a.ia_en_parallele_actuel})` : "") + ". Prise en compte au prochain démarrage.",
                    segments("ia_en_parallele", [[0, "Auto"], [1, "1"], [2, "2"], [3, "3"], [4, "4"]], a.ia_en_parallele))}
-    ${ligneReglage("Dossier des IA", "Où les IA sont rangées sur le disque (vide = emplacement par défaut). Prise en compte au prochain démarrage.",
-                   `<span class="champ-parcourir"><input class="champ large-champ" id="v-dossier" value="${echapper(a.dossier_ia)}" placeholder="par défaut"><button class="bouton-secondaire" id="v-parcourir">Parcourir…</button></span>`)}
+    ${ligneReglage("Dossier des IA", "Où les IA sont rangées : plusieurs Go chacune. Choisis un disque avec de la place. Pris en compte tout de suite (le moteur Ollama redémarre).",
+                   `<span class="champ-parcourir"><span class="valeur petit" id="v-dossier">${echapper(reglagesServeur?.dossier_modeles || a.dossier_ia || "par défaut")}</span><button class="bouton-secondaire" id="v-parcourir">Changer…</button></span>`)}
     <h3>Exemples du mode équipe</h3>
-    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
-    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
-    <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
     <p class="aide-reglage">Quand tu ouvres le mode 👥 Équipe, quelques demandes d'exemple s'affichent : un clic les met dans la zone de saisie. Écris ici les tiennes (une par ligne), celles que tu fais souvent, pour les retrouver en un clic.</p>
     <p class="aide-reglage">Un par ligne. Vide = exemples génériques.</p>
     <textarea class="champ zone-liste" id="v-exemples" rows="4">${echapper(a.exemples_equipe.join("\n"))}</textarea>`;
   brancherSegments(zone, (cle, v) => changerAtelier(cle, Number(v)).catch((e) => toast(e.message)));
-  zone.querySelector("#v-dossier").onchange = (e) => changerAtelier("dossier_ia", e.target.value).catch((x) => { toast(x.message); });
-  zone.querySelector("#v-parcourir").onclick = async () => {
-    const c = await parcourir("dossier", "Dossier où ranger les IA");
-    if (c) { zone.querySelector("#v-dossier").value = c; changerAtelier("dossier_ia", c).catch((x) => toast(x.message)); }
+  zone.querySelector("#v-parcourir").onclick = async (e) => {
+    const r = await changerDossierIA(e.target);
+    if (r) zone.querySelector("#v-dossier").textContent = r.dossier;
   };
   zone.querySelector("#v-exemples").onchange = (e) => changerAtelier("exemples_equipe", e.target.value.split("\n"))
     .then((r) => { EXEMPLES_EQUIPE = r.exemples_equipe.length ? r.exemples_equipe : EXEMPLES_GENERIQUES; }).catch((x) => toast(x.message));
@@ -1145,7 +1167,7 @@ async function ouvrirAssistant(etape = 1) {
       if (!chemin) return;
       const nom = prompt("Nom affiché dans l'explorateur :", chemin.split("\\").filter(Boolean).pop());
       if (nom === null) return;
-      try { afficherDossiers(corps, await posterJson("/api/dossiers", { action: "ajouter", nom, chemin })); chargerRacines(); } catch (e) { toast(e.message); }
+      try { afficherDossiers(corps, await ajouterDossier(nom, chemin)); chargerRacines(); } catch (e) { toast(e.message); }
     };
     try { afficherDossiers(corps, await (await fetch("/api/dossiers")).json()); }
     catch { corps.querySelector("#d-liste").innerHTML = `<p class="erreur">Liste indisponible : règle-la plus tard dans Paramètres › Dossiers.</p>`; }
@@ -1181,6 +1203,8 @@ async function vueConseil(corps, { retour, suite, dansReglages = false }) {
     <div class="carte-materiel"><div><span class="titre-stat">Carte graphique</span><b>${m.cartes.length ? m.cartes.map((x) => echapper(x.nom)).join(" + ") : "Aucune (le processeur fera le travail, plus lentement)"}</b></div>
       <div><span class="titre-stat">Mémoire de la carte</span><b>${m.carte_go} Go</b></div><div><span class="titre-stat">Mémoire du PC</span><b>${m.memoire_pc_go} Go</b></div>
       <div><span class="titre-stat">Place libre</span><b>${m.disque_libre_go ?? "?"} Go</b></div></div>
+      <p class="aide-reglage">Les IA seront rangées dans <b>${echapper(m.dossier_ia || "")}</b> (${m.disque_libre_go ?? "?"} Go libres sur ce disque).
+        <button class="bouton-secondaire" id="a-dossier-ia">Changer de dossier…</button></p>
     <h3>Configuration conseillée</h3>
     <table class="tableau">${actifs.map((x) => `<tr><td><b>${echapper(x.titre)}</b><div class="doux petit">${echapper(x.pourquoi)}</div></td>
         <td title="${AIDE_TAILLE}">${nomIA(x.id)}</td><td>${String(x.poids_go).replace(".", ",")} Go</td>
@@ -1193,6 +1217,7 @@ async function vueConseil(corps, { retour, suite, dansReglages = false }) {
       <button class="bouton-principal" id="a-appliquer">${c.a_telecharger.length ? "Télécharger et utiliser" : "Utiliser cette configuration"}</button></div>`;
   corps.querySelector("#a-retour").onclick = retour;
   corps.querySelector("#a-garder")?.addEventListener("click", suite);
+  corps.querySelector("#a-dossier-ia").onclick = async (e) => { if (await changerDossierIA(e.target)) vueConseil(corps, { retour, suite, dansReglages }); };
   corps.querySelector("#a-appliquer").onclick = async (e) => {
     e.target.disabled = true;
     const prog = corps.querySelector("#a-progression");

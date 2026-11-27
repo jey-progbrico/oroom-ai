@@ -340,7 +340,8 @@ class Agent:
         tout, _ = self.o["racines"]()
         dossiers = "\n".join(f"- {v['nom']} : {v['chemin']}" for v in tout.values())
         return (
-            f"Nous sommes le {self.o['aujourd_hui']()}. Tu es un agent qui travaille sur le PC Windows de l'utilisateur, "
+            f"Nous sommes le {self.o['aujourd_hui']()}. " + (self.o["presentation"](self.conf["modele"], agent=True) if self.o.get("presentation") else "")
+            + "Tu es un agent qui travaille sur le PC Windows de l'utilisateur, "
             "comme un assistant développeur. Tu agis avec des outils, étape par étape, jusqu'à ce que la tâche soit FINIE.\n"
             "Règles :\n"
             "1. Explore et lis AVANT de modifier : trouve les bons fichiers (lister_dossier, chercher_fichiers), lis-les (lire_fichier).\n"

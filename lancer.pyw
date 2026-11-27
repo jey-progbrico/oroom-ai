@@ -97,8 +97,18 @@ def python_oroom():
     return Path(sys.executable).with_name("pythonw.exe")
 
 
+def variable_utilisateur(nom):
+    """Variable d'environnement de l'utilisateur lue dans le registre (Oroom a pu être lancé avant qu'elle soit réglée)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            return str(winreg.QueryValueEx(k, nom)[0]).strip()
+    except OSError:
+        return ""
+
+
 def trouver_ollama():
-    for p in (LOCAL / "Programs" / "Ollama" / "ollama.exe",
+    for p in (RACINE.parent / "Ollama" / "ollama.exe", LOCAL / "Programs" / "Ollama" / "ollama.exe",
               Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe"):
         if p.is_file():
             return p
@@ -262,8 +272,9 @@ def principal():
             return
         r = reglages()
         env = dict(os.environ)
-        if r.get("dossier_ia"):                     # sinon : emplacement par défaut d'Ollama
-            env["OLLAMA_MODELS"] = r["dossier_ia"]
+        dossier = r.get("dossier_ia") or variable_utilisateur("OLLAMA_MODELS")   # sinon : emplacement par défaut d'Ollama
+        if dossier:
+            env["OLLAMA_MODELS"] = dossier
         dossier_ia = Path(env.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
         paralleles, pourquoi = ia_en_parallele(r, dossier_ia)
         env["OLLAMA_NUM_PARALLEL"] = str(paralleles)

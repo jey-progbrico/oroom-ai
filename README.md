@@ -44,7 +44,7 @@ Oroom AI fait tourner les IA sur ton PC : tes questions, tes fichiers et tes con
 | Connexion | Ce qui est envoyé | Quand | Comment la couper |
 | :--- | :--- | :--- | :--- |
 | Recherche sur Internet (DuckDuckGo) | une courte requête reformulée (jamais les sujets que tu déclares privés), puis lecture des pages trouvées | quand une question a besoin d'infos récentes | case à l'installation, ou Paramètres › Confidentialité |
-| Mises à jour (GitHub) | une demande du numéro de la dernière version | au plus toutes les 6 h | case à l'installation, ou Paramètres › Confidentialité |
+| Mises à jour (GitHub) | une demande du numéro de la dernière version | à l'ouverture puis tous les quarts d'heure | case à l'installation, ou Paramètres › Confidentialité |
 | Téléchargement des IA (ollama.com) | le nom de l'IA à télécharger | seulement quand tu le demandes | — |
 | Installation d'Ollama (ollama.com) | rien, téléchargement du moteur | si tu l'acceptes pendant l'installation | décocher l'option |
 | Dictée (Microsoft Edge) | la voix | seulement quand tu cliques le micro | ne pas utiliser le micro |

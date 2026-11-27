@@ -69,7 +69,7 @@ ATELIER_DEFAUT = {
     "ne_jamais_modifier": [],        # [{"type": "dossier"|"fichier", "motif": "...", "pourquoi": "..."}]
     "sujets_prives": [],             # mots jamais envoyés au moteur de recherche (noms de projets, clients…)
     "recherche_internet": True,      # recherche automatique quand la question en a besoin
-    "verifier_mises_a_jour": True,   # demander à GitHub s'il existe une version plus récente (au plus toutes les 6 h)
+    "verifier_mises_a_jour": True,   # demander à GitHub s'il existe une version plus récente (à l'ouverture puis tous les quarts d'heure)
     "garder_charge_min": 30,         # une IA reste prête N minutes après la dernière question
     "contexte": 8192,                # mémoire de conversation (en jetons) pour la discussion
     "ia_en_parallele": 0,            # demandes traitées en même temps par une IA ; 0 = auto selon la carte (au redémarrage)
@@ -96,6 +96,23 @@ def reglage_atelier(cle=None):
     # ordre : valeurs neutres < choix de l'installation < réglages changés ensuite dans Oroom
     tout = {**ATELIER_DEFAUT, **choix_installation(), **{k: v for k, v in perso.items() if k in ATELIER_DEFAUT}}
     return tout[cle] if cle else tout
+
+
+def presentation_oroom(nom_ia="", agent=False):
+    """Quelques lignes pour que l'IA sache où elle est (gardées courtes : elles sont relues à chaque question)."""
+    internet = "activée" if reglage_atelier("recherche_internet") else "désactivée par l'utilisateur"
+    return (
+        f"Tu es {nom_ia or 'une IA'}, qui tourne en local sur le PC Windows de l'utilisateur, dans Oroom AI : une application "
+        "gratuite et open source (licence MIT) créée par SOBRIK, qui fait tourner des IA avec le moteur Ollama. "
+        "Les conversations et les fichiers restent sur ce PC ; rien n'est envoyé à un service d'IA en ligne. "
+        "Oroom AI sait : choisir l'IA adaptée à chaque question, lire les documents joints (PDF, Word, Excel, PowerPoint, photos), "
+        f"chercher sur Internet quand c'est utile (recherche {internet}), "
+        + ("et tu es ici son agent (mode 👥 Équipe) : tu agis dans les dossiers autorisés avec des outils. "
+           if agent else "et proposer un mode 👥 Équipe où un agent lit et modifie les fichiers avec l'accord de l'utilisateur. ")
+        + "Autres fonctions : connecteurs Mail, Agenda, Notion, GitHub ; une mémoire (🧠) de ce que l'utilisateur t'a appris ; "
+        "Paramètres (⚙ en bas à gauche) pour les IA, les dossiers, l'apparence et la confidentialité. "
+        "Si on te demande ce que tu es ou où tu es, réponds avec ces informations, sans inventer d'autres fonctions.\n"
+    )
 
 
 def garder_charge():
@@ -178,11 +195,39 @@ def dans_oroom(chemin):
     return any(c == d or d in c.parents for d in DOSSIERS_OROOM)
 
 
+# Exception choisie par l'utilisateur : un sous-dossier PRÉCIS d'AppData (mods d'un jeu, réglages d'un logiciel…),
+# ajouté par lui dans Paramètres › Dossiers après un avertissement. AppData entier et ces dossiers sensibles restent interdits :
+APPDATA_JAMAIS = {"google", "microsoft", "mozilla", "bravesoftware", "opera software", "vivaldi", "chromium", "discord",
+                  "thunderbird", "telegram desktop", "signal", "whatsapp", "slack", "zoom", "1password", "bitwarden", "keepass",
+                  "keepassxc", "dashlane", "lastpass", "nordpass", "packages", "temp", "sobrik", "oroom", "oroom-essai",
+                  "atelieria", "claude", "anthropic", "github cli", "gh", "git-credential-manager", "gnupg", "ssh"}
+
+
+def appdata_debloquable(chemin):
+    """Le chemin est-il un sous-dossier précis d'AppData que l'utilisateur peut autoriser ? (au moins AppData › Roaming › un dossier)"""
+    parts = [x.lower() for x in Path(chemin).resolve().parts]
+    if "appdata" not in parts:
+        return False
+    i = parts.index("appdata")
+    reste = parts[i + 1:]
+    return len(reste) >= 2 and reste[0] in ("local", "roaming", "locallow") and reste[1] not in APPDATA_JAMAIS
+
+
+def appdata_autorise(chemin):
+    """Dans un sous-dossier d'AppData que l'utilisateur a lui-même ajouté (et qui reste autorisable) ?"""
+    c = Path(chemin).resolve()
+    try:
+        exceptions = [Path(r["chemins"][0]).resolve() for r in config()["racines"] if r.get("appdata")]
+    except (OSError, ValueError, KeyError, IndexError):
+        return False
+    return any((c == d or d in c.parents) and appdata_debloquable(d) for d in exceptions)
+
+
 def est_bloque(chemin):
     parts = [x.lower() for x in chemin.parts]
     if len(parts) > 1 and parts[1] in SYSTEME_A_LA_RACINE:
         return True
-    if any(x in SYSTEME_PARTOUT for x in parts) and not dans_oroom(chemin):
+    if any(x in SYSTEME_PARTOUT for x in parts) and not dans_oroom(chemin) and not appdata_autorise(chemin):
         return True
     nom = parts[-1] if parts else ""
     if nom in ("pagefile.sys", "swapfile.sys", "hiberfil.sys", "documents and settings") or nom.startswith("dumpstack.log"):
@@ -568,6 +613,120 @@ ATELIER_LIBELLES = {
 }
 
 
+def trouver_ollama():
+    """ollama.exe : à côté d'Oroom (installé sur un autre disque), dans Programs, Program Files, ou le PATH."""
+    for p in (RACINE.parent / "Ollama" / "ollama.exe", Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+              Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe"):
+        if p.is_file():
+            return p
+    trouve = shutil.which("ollama")
+    return Path(trouve) if trouve else None
+
+
+def changer_dossier_ia(demande):
+    """Nouveau dossier des IA : réglage d'Oroom + variable OLLAMA_MODELS de l'utilisateur (lue par Ollama partout,
+    y compris quand il démarre avec Windows), puis redémarrage d'Ollama pour qu'il l'utilise tout de suite."""
+    chemin = str(demande.get("chemin") or "").strip().strip('"')
+    ancien = bibliotheque.dossier_ia()
+    if chemin:
+        p = Path(chemin)
+        if not p.is_absolute():
+            raise ValueError("choisis un dossier complet (ex. E:\\IA)")
+        p.mkdir(parents=True, exist_ok=True)
+        chemin = str(p.resolve())
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
+        if chemin:
+            winreg.SetValueEx(k, "OLLAMA_MODELS", 0, winreg.REG_EXPAND_SZ, chemin)
+        else:
+            try:
+                winreg.DeleteValue(k, "OLLAMA_MODELS")
+            except OSError:
+                pass
+    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 3000, None)  # « variables changées »
+    changer_atelier({"cle": "dossier_ia", "valeur": chemin})
+    if chemin:
+        os.environ["OLLAMA_MODELS"] = chemin
+    else:
+        os.environ.pop("OLLAMA_MODELS", None)
+    # Ollama relancé avec le nouveau dossier (IA déchargées : rien en cours n'est perdu à part la réponse qui s'écrit)
+    for nom in ("ollama app.exe", "ollama.exe"):
+        subprocess.run(["taskkill", "/F", "/IM", nom], capture_output=True, creationflags=0x08000000)
+    exe = trouver_ollama()
+    relance = False
+    if exe:
+        subprocess.Popen([str(exe), "serve"], creationflags=0x08000000, env=dict(os.environ))
+        for _ in range(60):
+            try:
+                urllib.request.urlopen(OLLAMA + "/api/version", timeout=1)
+                relance = True
+                break
+            except Exception:
+                time.sleep(0.5)
+    nouveau = bibliotheque.dossier_ia()
+    n_ancien, go_ancien = bibliotheque.taille_ia(ancien) if Path(ancien).resolve() != Path(nouveau).resolve() else (0, 0)
+    n, go = bibliotheque.taille_ia(nouveau)
+    return {"ok": True, "dossier": nouveau, "ia": n, "go": go, "ancien": ancien, "ia_ancien": n_ancien, "go_ancien": go_ancien,
+            "ollama_relance": relance}
+
+
+def trouver_ollama():
+    """ollama.exe : à côté d'Oroom (installé sur un autre disque), dans Programs, Program Files, ou le PATH."""
+    for p in (RACINE.parent / "Ollama" / "ollama.exe", Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+              Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe"):
+        if p.is_file():
+            return p
+    trouve = shutil.which("ollama")
+    return Path(trouve) if trouve else None
+
+
+def changer_dossier_ia(demande):
+    """Nouveau dossier des IA : réglage d'Oroom + variable OLLAMA_MODELS de l'utilisateur (lue par Ollama partout,
+    y compris quand il démarre avec Windows), puis redémarrage d'Ollama pour qu'il l'utilise tout de suite."""
+    chemin = str(demande.get("chemin") or "").strip().strip('"')
+    ancien = bibliotheque.dossier_ia()
+    if chemin:
+        p = Path(chemin)
+        if not p.is_absolute():
+            raise ValueError("choisis un dossier complet (ex. E:\\IA)")
+        p.mkdir(parents=True, exist_ok=True)
+        chemin = str(p.resolve())
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_SET_VALUE) as k:
+        if chemin:
+            winreg.SetValueEx(k, "OLLAMA_MODELS", 0, winreg.REG_EXPAND_SZ, chemin)
+        else:
+            try:
+                winreg.DeleteValue(k, "OLLAMA_MODELS")
+            except OSError:
+                pass
+    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 3000, None)  # « variables changées »
+    changer_atelier({"cle": "dossier_ia", "valeur": chemin})
+    if chemin:
+        os.environ["OLLAMA_MODELS"] = chemin
+    else:
+        os.environ.pop("OLLAMA_MODELS", None)
+    # Ollama relancé avec le nouveau dossier (IA déchargées : rien en cours n'est perdu à part la réponse qui s'écrit)
+    for nom in ("ollama app.exe", "ollama.exe"):
+        subprocess.run(["taskkill", "/F", "/IM", nom], capture_output=True, creationflags=0x08000000)
+    exe = trouver_ollama()
+    relance = False
+    if exe:
+        subprocess.Popen([str(exe), "serve"], creationflags=0x08000000, env=dict(os.environ))
+        for _ in range(60):
+            try:
+                urllib.request.urlopen(OLLAMA + "/api/version", timeout=1)
+                relance = True
+                break
+            except Exception:
+                time.sleep(0.5)
+    nouveau = bibliotheque.dossier_ia()
+    n_ancien, go_ancien = bibliotheque.taille_ia(ancien) if Path(ancien).resolve() != Path(nouveau).resolve() else (0, 0)
+    n, go = bibliotheque.taille_ia(nouveau)
+    return {"ok": True, "dossier": nouveau, "ia": n, "go": go, "ancien": ancien, "ia_ancien": n_ancien, "go_ancien": go_ancien,
+            "ollama_relance": relance}
+
+
 def changer_atelier(demande):
     """{cle, valeur} : un réglage de config/atelier.json, vérifié puis noté dans l'historique."""
     cle, valeur = demande.get("cle"), demande.get("valeur")
@@ -793,7 +952,7 @@ def dossiers_etat():
     conf = config()
     tout, _ = racines()
     return {"racines": [{"id": r["id"], "nom": r["nom"], "chemin": str(tout[r["id"]]["chemin"]) if r["id"] in tout else r["chemins"][0],
-                         "trouve": r["id"] in tout, "fixe": r["id"] == "brouillons"} for r in conf["racines"]],
+                         "trouve": r["id"] in tout, "fixe": r["id"] == "brouillons", "appdata": bool(r.get("appdata"))} for r in conf["racines"]],
             "memoire": conf.get("memoire"), "suggestions": dossiers_suggeres(tout)}
 
 
@@ -821,14 +980,22 @@ def gerer_dossier(demande):
         chemin = Path((demande.get("chemin") or "").strip().strip('"'))
         if not chemin.is_absolute() or not chemin.is_dir():
             raise ValueError("ce dossier n'existe pas (colle le chemin complet, ex. D:\\Mes documents)")
+        exception_appdata = False
         if est_bloque(chemin.resolve()):
-            raise ValueError("dossier système ou secret : il reste interdit à l'IA")
+            if not appdata_debloquable(chemin):
+                raise ValueError("dossier système, de mots de passe ou de messagerie : il reste interdit à l'IA")
+            if not demande.get("confirme_appdata"):   # l'interface montre l'avertissement, puis renvoie la demande
+                raise ValueError("APPDATA|Ce dossier est rangé dans AppData, là où les logiciels gardent leurs réglages et leurs "
+                                 "données privées. L'IA pourra le lire (et le modifier avec ton accord). Les fichiers de mots de "
+                                 "passe, de clés et de secrets qu'il contient resteront toujours interdits. Ne l'autorise que si "
+                                 "tu sais ce qu'il contient (sauvegardes d'un jeu, mods, réglages d'un logiciel…).")
+            exception_appdata = True
         nom = (demande.get("nom") or chemin.name or str(chemin)).strip()[:40]
         base = re.sub(r"[^a-z0-9]+", "_", nom.lower()).strip("_") or "dossier"
         ident, i = base, 2
         while any(r["id"] == ident for r in conf["racines"]):
             ident, i = f"{base}_{i}", i + 1
-        conf["racines"].append({"id": ident, "nom": nom, "chemins": [str(chemin.resolve())]})
+        conf["racines"].append({"id": ident, "nom": nom, "chemins": [str(chemin.resolve())], **({"appdata": True} if exception_appdata else {})})
         quoi = f"Dossier ajouté : {nom}"
     elif action == "supprimer":
         if ident == "brouillons":
@@ -1337,7 +1504,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         outils = {"ollama": ollama, "racines": racines, "chemin_autorise": chemin_autorise, "est_bloque": est_bloque,
                   "lire_texte": lire_texte, "lecteurs": lecteurs, "recherche": recherche, "aujourd_hui": aujourd_hui,
                   "memoire": lire_memoire, "ecrire": ecrire, "ecriture_autorisee": ecriture_autorisee,
-                  "connecteurs": connecteurs}
+                  "connecteurs": connecteurs, "presentation": presentation_oroom}
         debut = time.time()
         agent = None
         try:
@@ -1448,7 +1615,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self.envoyer_json({"ok": True})
             return self.envoyer_json({"erreur": "action inconnue"}, 400)
         if self.path in ("/api/terminal", "/api/explorateur", "/api/reglages", "/api/connecteurs", "/api/roles", "/api/dossiers",
-                         "/api/profil", "/api/annuler", "/api/atelier", "/api/priorite", "/api/choisir", "/api/memoire_depart"):
+                         "/api/profil", "/api/annuler", "/api/atelier", "/api/priorite", "/api/choisir", "/api/memoire_depart",
+                         "/api/dossier_ia"):
             try:
                 demande = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
                 if self.path == "/api/terminal":
@@ -1465,6 +1633,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self.envoyer_json(changer_profil(demande))
                 if self.path == "/api/memoire_depart":
                     return self.envoyer_json(memoire_depart(demande))
+                if self.path == "/api/dossier_ia":
+                    return self.envoyer_json(changer_dossier_ia(demande))
+                if self.path == "/api/dossier_ia":
+                    return self.envoyer_json(changer_dossier_ia(demande))
                 if self.path == "/api/annuler":
                     return self.envoyer_json(annuler(demande.get("id")))
                 if self.path == "/api/atelier":
@@ -1638,7 +1810,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         try:
             flux = ollama("/api/chat", {
                 "model": modele["id"],
-                "messages": [{"role": "system", "content": f"Nous sommes le {aujourd_hui()}. " + consigne
+                "messages": [{"role": "system", "content": f"Nous sommes le {aujourd_hui()}. "
+                              + ("" if modifier else presentation_oroom(modele.get("nom") or nom_joli(modele["id"]))) + consigne
                               + contexte_memoire + contexte_fichier + contexte_web}] + messages,
                 "stream": True,
                 "think": bool(modele.get("reflexion")) and demande.get("reflexion", True),

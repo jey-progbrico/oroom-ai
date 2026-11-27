@@ -27,13 +27,33 @@ _VERROU = threading.Lock()
 
 
 # ---------------------------------------------------------------- matériel
+def variable_utilisateur(nom):
+    """Variable d'environnement de l'utilisateur, lue dans le registre (à jour même si Oroom a été lancé avant son réglage)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            return str(winreg.QueryValueEx(k, nom)[0]).strip()
+    except OSError:
+        return ""
+
+
 def dossier_ia():
-    """Où sont rangées les IA : réglage d'Oroom, sinon variable OLLAMA_MODELS, sinon emplacement par défaut d'Ollama."""
+    """Où sont rangées les IA : réglage d'Oroom, sinon variable OLLAMA_MODELS (celle qu'Ollama lit aussi),
+    sinon emplacement par défaut d'Ollama."""
     try:
         choix = json.loads((Path(__file__).resolve().parent / "config" / "atelier.json").read_text(encoding="utf-8")).get("dossier_ia")
     except (OSError, ValueError):
         choix = None
-    return choix or os.environ.get("OLLAMA_MODELS") or str(Path.home() / ".ollama" / "models")
+    return (choix or variable_utilisateur("OLLAMA_MODELS") or os.environ.get("OLLAMA_MODELS")
+            or str(Path.home() / ".ollama" / "models"))
+
+
+def taille_ia(dossier):
+    """Nombre d'IA et place prise (Go) dans un dossier des IA."""
+    d = Path(dossier)
+    n = sum(1 for m in (d / "manifests").rglob("*") if m.is_file()) if (d / "manifests").is_dir() else 0
+    go = sum(f.stat().st_size for f in (d / "blobs").glob("*") if f.is_file()) / 1e9 if (d / "blobs").is_dir() else 0
+    return n, round(go, 1)
 
 
 def materiel():

@@ -3,6 +3,15 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.4
+
+- L'installation te laisse choisir où installer Oroom AI (par exemple sur le disque E:) ; le moteur Ollama s'installe alors à côté.
+- Nouvelle étape « Où ranger les IA ? » à l'installation, et le dossier s'affiche avant le premier téléchargement (bouton « Changer de dossier… »). Dans Paramètres › Avancé, changer le dossier des IA s'applique tout de suite.
+- Correction : le paragraphe d'explication des exemples du mode Équipe s'affichait 4 fois.
+- Paramètres › Dossiers : tu peux autoriser un sous-dossier précis d'AppData (sauvegardes d'un jeu, mods, réglages d'un logiciel), après un avertissement. Navigateurs, messageries et gestionnaires de mots de passe restent toujours interdits, comme les fichiers de secrets.
+- L'IA sait maintenant où elle est : elle connaît Oroom AI et ses fonctions, et peut te guider dans l'application.
+- Oroom vérifie les nouvelles versions tous les quarts d'heure tant qu'il est ouvert : plus besoin de le fermer et le rouvrir pour voir la mise à jour.
+
 ## 2026.11.3
 
 - Correction : la mémoire des IA (🧠) et le dossier Brouillons étaient inaccessibles dans la version installée (« dossier système bloqué »). Ils sont désormais toujours accessibles.

@@ -20,7 +20,8 @@ AppPublisher=SOBRIK
 VersionInfoVersion={#Version}
 VersionInfoProductName=Oroom AI
 DefaultDirName={localappdata}\Programs\Oroom
-DisableDirPage=yes
+DisableDirPage=no
+ChangesEnvironment=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -75,7 +76,18 @@ Type: filesandordirs; Name: "{app}\__pycache__"
 [Code]
 var
   PageOllama: TInputOptionWizardPage;
+  PageIA: TInputDirWizardPage;
+  DossierIAPropose: Boolean;
   Telechargement: TDownloadWizardPage;
+
+{ Oroom installé ailleurs que dans le dossier personnel (ex. E:\Oroom) : Ollama va à côté (E:\Ollama). }
+function DossierOllama: String;
+begin
+  if Pos(LowerCase(ExpandConstant('{localappdata}')), LowerCase(ExpandConstant('{app}'))) = 1 then
+    Result := ExpandConstant('{localappdata}\Programs\Ollama')
+  else
+    Result := ExtractFileDir(ExpandConstant('{app}')) + '\Ollama';
+end;
 
 function EstMiseAJour: Boolean;
 begin
@@ -85,7 +97,8 @@ end;
 function OllamaPresent: Boolean;
 begin
   Result := FileExists(ExpandConstant('{localappdata}\Programs\Ollama\ollama.exe'))
-         or FileExists(ExpandConstant('{commonpf64}\Ollama\ollama.exe'));
+         or FileExists(ExpandConstant('{commonpf64}\Ollama\ollama.exe'))
+         or FileExists(DossierOllama + '\ollama.exe');
 end;
 
 { Arrête Oroom s'il tourne (tous les programmes lancés depuis son dossier). }
@@ -108,12 +121,32 @@ begin
     'Sans Ollama, Oroom s''ouvrira mais ne pourra pas répondre.', False, False);
   PageOllama.Add('Télécharger et installer Ollama maintenant');
   PageOllama.Values[0] := True;
+  PageIA := CreateInputDirPage(PageOllama.ID, 'Où ranger les IA ?',
+    'Chaque IA pèse plusieurs Go : choisis un disque qui a de la place.',
+    'Les IA que tu téléchargeras seront rangées dans ce dossier (le moteur Ollama l''utilisera aussi). ' +
+    'Tu pourras le changer plus tard dans Paramètres › Avancé.', False, '');
+  PageIA.Add('');
   Telechargement := CreateDownloadPage('Téléchargement d''Ollama', 'Patiente pendant le téléchargement du moteur Ollama…', nil);
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := (PageID = PageOllama.ID) and OllamaPresent;
+end;
+
+{ Dossier des IA proposé : celui déjà réglé (OLLAMA_MODELS), sinon le disque choisi pour Oroom, sinon celui d'Ollama. }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = PageIA.ID) and not DossierIAPropose then
+  begin
+    DossierIAPropose := True;
+    if GetEnv('OLLAMA_MODELS') <> '' then
+      PageIA.Values[0] := GetEnv('OLLAMA_MODELS')
+    else if CompareText(ExtractFileDrive(ExpandConstant('{app}')), ExtractFileDrive(ExpandConstant('{%USERPROFILE}'))) <> 0 then
+      PageIA.Values[0] := ExtractFileDrive(ExpandConstant('{app}')) + '\Oroom IA'
+    else
+      PageIA.Values[0] := ExpandConstant('{%USERPROFILE}\.ollama\models');
+  end;
 end;
 
 function InstallerOllama: Boolean;
@@ -161,13 +194,21 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  { Dossier des IA (pas lors d'une mise à jour silencieuse : on garde celui déjà réglé). Variable OLLAMA_MODELS de
+    l'utilisateur, lue par Ollama et par Oroom ; seulement si elle change quelque chose. }
+  if (CurStep = ssPostInstall) and not WizardSilent and (PageIA.Values[0] <> '') and
+     ((GetEnv('OLLAMA_MODELS') <> '') or (CompareText(PageIA.Values[0], ExpandConstant('{%USERPROFILE}\.ollama\models')) <> 0)) then
+  begin
+    ForceDirectories(PageIA.Values[0]);
+    RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'OLLAMA_MODELS', PageIA.Values[0]);
+  end;
   if CurStep = ssPostInstall then   { choix « Connexions à Internet », lus par Oroom (serveur.py : choix_installation) }
     SaveStringToFile(ExpandConstant('{app}\config\installation.json'),
       '{"recherche_internet": ' + OuiNon('internet') + ', "verifier_mises_a_jour": ' + OuiNon('majauto') + '}', False);
   if (CurStep = ssPostInstall) and InstallerOllama and FileExists(ExpandConstant('{tmp}\OllamaSetup.exe')) then
   begin
     WizardForm.StatusLabel.Caption := 'Installation du moteur Ollama… (une à deux minutes)';
-    if not Exec(ExpandConstant('{tmp}\OllamaSetup.exe'), '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_SHOW, ewWaitUntilTerminated, Code)
+    if not Exec(ExpandConstant('{tmp}\OllamaSetup.exe'), '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR="' + DossierOllama + '"', '', SW_SHOW, ewWaitUntilTerminated, Code)
        or (Code <> 0) then
       MsgBox('L''installation d''Ollama n''a pas abouti (code ' + IntToStr(Code) + '). Tu pourras l''installer plus tard depuis ollama.com.', mbError, MB_OK);
   end;

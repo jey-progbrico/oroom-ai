@@ -1,6 +1,6 @@
 """Mises à jour d'Oroom : vérifie la dernière version publiée sur GitHub et l'installe en un clic.
 
-- Vérification : au plus une fois toutes les 6 heures (et seulement si le réglage « Vérifier les mises à jour » est actif),
+- Vérification : à l'ouverture puis tous les quarts d'heure tant qu'Oroom est ouvert (et seulement si le réglage est actif),
   Oroom demande à GitHub le numéro de la dernière version publiée. Rien d'autre n'est envoyé.
 - Installation : l'installateur officiel est téléchargé depuis la page des versions du dépôt, puis lancé en mode
   « mise à jour » (/MAJ) : il ferme Oroom, remplace le programme et le rouvre. Conversations, réglages, mémoire,
@@ -25,7 +25,7 @@ def version_tuple(v):
 
 
 def verifier(version_actuelle, forcer=False):
-    if not forcer and _CACHE["info"] and time.time() - _CACHE["quand"] < 6 * 3600:
+    if not forcer and _CACHE["info"] and time.time() - _CACHE["quand"] < 10 * 60:   # GitHub : 60 demandes/h permises par adresse
         info = _CACHE["info"]
     else:
         r = urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{DEPOT}/releases/latest", headers={
