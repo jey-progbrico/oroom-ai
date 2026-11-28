@@ -250,32 +250,11 @@ function general(zone) {
                    `<button class="bouton-secondaire" id="r-questionnaire">Répondre / modifier</button>`)}
     ${ligneReglage("Mémoire", "Tout ce que les IA savent de toi : tes réponses, ce que tu as écrit, et ce qu'elles ont appris toutes seules.",
                    `<button class="bouton-secondaire" id="r-memoire">Ouvrir la mémoire</button>`)}
-    ${ligneReglage("Dossiers rattachés à la mémoire", "Tes notes (un « second cerveau », par exemple). À chaque question, Oroom y cherche lui-même les passages qui parlent du sujet et les donne à l'IA. Il ne les modifie jamais.",
-                   `<button class="bouton-secondaire" id="r-ratt-dossier">Ajouter un dossier</button>`)}
-    ${ligneReglage("Fichiers toujours lus", "Un ou deux fichiers importants (.md, .txt), donnés à l'IA à chaque question, en plus de la mémoire.",
-                   `<button class="bouton-secondaire" id="r-ratt-fichier">Ajouter un fichier</button>`)}
     <div id="r-rattaches"></div>
     <h3>Derniers changements de réglages</h3>
     <div id="r-historique"><p class="aide-reglage">Chargement…</p></div>`;
   zone.querySelector("#r-questionnaire").onclick = () => questionnaireReglages(zone);
-  const afficherRattaches = (m) => {
-    const liste = [...(m.dossiers || []).map((c) => ["dossier", "📁", c]), ...(m.toujours || []).map((c) => ["fichier", "📄", c])];
-    const z = zone.querySelector("#r-rattaches");
-    z.innerHTML = liste.map(([, i, c], k) => `<div class="ligne-reglage"><div><code>${i} ${echapper(c)}</code></div>
-      <div class="controle"><button class="bouton-secondaire" data-k="${k}">Retirer</button></div></div>`).join("");
-    z.querySelectorAll("button[data-k]").forEach((b) => (b.onclick = () => { const [g, , c] = liste[b.dataset.k]; rattacher(g, "retirer", c); }));
-  };
-  const rattacher = async (genre, action, chemin) => {
-    try {
-      if (!chemin) chemin = await parcourir(genre, genre === "fichier" ? "Fichier toujours lu par l'IA" : "Dossier de notes à rattacher à la mémoire");
-      if (!chemin) return;
-      afficherRattaches((await posterJson("/api/memoire_rattachee", { genre, action, chemin })).memoire);
-      toast("Enregistré");
-    } catch (e) { toast(e.message); }
-  };
-  zone.querySelector("#r-ratt-dossier").onclick = () => rattacher("dossier", "ajouter");
-  zone.querySelector("#r-ratt-fichier").onclick = () => rattacher("fichier", "ajouter");
-  fetch("/api/memoire").then((r) => r.json()).then(afficherRattaches).catch(() => {});
+  blocMemoireRattachee(zone.querySelector("#r-rattaches"));
   zone.querySelector("#r-memoire").onclick = () => { document.querySelector(".voile-reglages")?.remove(); $("#bouton-memoire").click(); };
   zone.querySelector("#r-prenom").onchange = (e) => { changerPref("prenom", e.target.value.trim()); posterJson("/api/profil", { prenom: e.target.value.trim() }).catch(() => {}); };
   afficherHistorique(zone);
@@ -450,6 +429,36 @@ async function ongletAgent(zone) {
   }));
 }
 
+// ---------------------------------------------------------------- Dossiers de mémoire (même bloc partout : Mémoire, Général, Dossiers)
+// Dossiers de notes (ex. un « second cerveau ») où Oroom cherche lui-même, à chaque question, les passages utiles.
+async function blocMemoireRattachee(conteneur) {
+  if (!conteneur) return;
+  const dessiner = (m) => {
+    const liste = [...(m.dossiers || []).map((c) => ["dossier", "📁", c, ""]),
+                   ...(m.toujours || []).map((c) => ["fichier", "📄", c, " · toujours lu"])];
+    conteneur.innerHTML = `<div class="bloc-memoire">
+      <div class="titre-bloc-memoire">📒 Dossiers de mémoire</div>
+      <p class="aide-reglage">En plus de cette mémoire, Oroom cherche lui-même dans ces dossiers (ton second cerveau, tes notes…) les passages qui parlent de ta question, et les donne à l'IA. Lecture seule : il ne les modifie jamais.</p>
+      ${liste.length ? liste.map(([, i, c, x], k) => `<div class="ligne-bloc-memoire"><code title="${echapper(c)}">${i} ${echapper(c.split("\\").filter(Boolean).slice(-2).join(" › "))}</code><span class="doux petit">${x}</span>
+        <button class="bouton-secondaire danger" data-k="${k}">Retirer</button></div>`).join("")
+        : `<div class="doux petit">Aucun dossier pour l'instant.</div>`}
+      <div class="actions-bloc-memoire"><button class="bouton-secondaire" data-a="dossier">+ Ajouter un dossier mémoire</button>
+        <button class="bouton-secondaire" data-a="fichier">+ Fichier toujours lu</button></div></div>`;
+    conteneur.querySelectorAll("button[data-k]").forEach((b) => (b.onclick = () => { const [g, , c] = liste[b.dataset.k]; changer(g, "retirer", c); }));
+    conteneur.querySelectorAll("button[data-a]").forEach((b) => (b.onclick = () => changer(b.dataset.a, "ajouter")));
+  };
+  const changer = async (genre, action, chemin) => {
+    try {
+      if (!chemin) chemin = await parcourir(genre, genre === "fichier" ? "Fichier lu par l'IA à chaque question (.md, .txt)" : "Dossier de notes à rattacher à la mémoire");
+      if (!chemin) return;
+      dessiner((await posterJson("/api/memoire_rattachee", { genre, action, chemin })).memoire);
+      if (action === "ajouter") chargerRacines();      // le dossier apparaît aussi dans l'explorateur
+      toast(action === "ajouter" ? "Rattaché à la mémoire" : "Retiré de la mémoire");
+    } catch (e) { toast(e.message); }
+  };
+  try { dessiner(await (await fetch("/api/memoire")).json()); } catch { conteneur.innerHTML = ""; }
+}
+
 // ---------------------------------------------------------------- Dossiers lus par l'IA
 async function ongletDossiers(zone) {
   zone.innerHTML = `<h2>Dossiers</h2>
@@ -469,7 +478,9 @@ async function ongletDossiers(zone) {
     </div>
     <p class="aide-reglage">Toujours, sans exception : Windows, programmes, AppData, mots de passe et secrets ne sont jamais lus ; .git et les copies de secours ne sont jamais modifiés.</p>
     <h3>Mémoire</h3>
-    ${ligneReglage("Ce que les IA savent de toi", "", `<button class="bouton-secondaire" id="d-memoire">Ouvrir la mémoire</button>`)}`;
+    ${ligneReglage("Ce que les IA savent de toi", "", `<button class="bouton-secondaire" id="d-memoire">Ouvrir la mémoire</button>`)}
+    <div id="d-rattaches"></div>`;
+  blocMemoireRattachee(zone.querySelector("#d-rattaches"));
   zone.querySelector("#d-memoire").onclick = () => { document.querySelector(".voile-reglages")?.remove(); $("#bouton-memoire").click(); };
   const dessinerProteges = (liste) => {
     const b = zone.querySelector("#d-proteges");

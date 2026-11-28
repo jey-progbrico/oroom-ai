@@ -3,6 +3,10 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.10
+
+- Les dossiers de mémoire sont maintenant là où on les cherche : en ouvrant la Mémoire (bouton à gauche), un encadré « 📒 Dossiers de mémoire » en haut permet d'ajouter ou de retirer un dossier de notes (ton second cerveau, par exemple) ou un fichier toujours lu. Le même encadré est aussi dans Paramètres › Dossiers et Paramètres › Général.
+
 ## 2026.11.9
 
 - Nouveau en mode équipe : l'outil « calculer ». Une IA locale devine les calculs et se trompe souvent sans le dire (jour de la semaine d'une date, nombre de jours, totaux, pourcentages). Maintenant, elle écrit le calcul et c'est Oroom qui le fait, exactement. Un seul outil couvre les dates, les montants, les comptages et les listes.

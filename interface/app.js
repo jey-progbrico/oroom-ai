@@ -39,6 +39,7 @@ async function demarrer() {
 // Bouton « Mémoire » : ouvre le fichier mémoire au centre (modifiable à la main dans le Drive).
 $("#bouton-memoire").onclick = async () => {
   const m = await (await fetch("/api/memoire")).json();
+  etat.memoire = m;                                  // reconnu dans l'aperçu : on y montre les dossiers de mémoire
   ouvrirFichier(m.racine, m.chemin, m.chemin.split("/").pop());
 };
 document.querySelectorAll("#activite button[data-vue]").forEach((b) => (b.onclick = () => {
@@ -158,6 +159,16 @@ $("#versions").onclick = async () => {
 };
 
 function afficherApercu() {
+  afficherApercuFichier();
+  const f = etat.fichier, m = etat.memoire;
+  if (m && f && !f.erreur && f.racine === m.racine && f.chemin === m.chemin && typeof blocMemoireRattachee === "function") {
+    const bandeau = document.createElement("div");
+    $("#apercu").prepend(bandeau);
+    blocMemoireRattachee(bandeau);
+  }
+}
+
+function afficherApercuFichier() {
   const f = etat.fichier, zone = $("#apercu");
   if (f.erreur) { zone.innerHTML = `<p class="erreur">${echapper(f.erreur)}</p>`; return; }
   if (f.type === "image") {
