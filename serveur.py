@@ -48,6 +48,7 @@ import integres
 import coffre
 import distant
 import mises_a_jour
+import notes
 import subprocess
 
 PORT = int(os.environ.get("ATELIER_PORT", 8800))   # le lanceur en choisit un autre si 8800 est déjà pris
@@ -382,6 +383,50 @@ def fichier_memoire():
 def lire_memoire():
     f = fichier_memoire()
     return lire_texte(f) if f and f.is_file() else ""
+
+
+# Dossiers et fichiers rattachés à la mémoire (ex. un « second cerveau ») : Oroom y cherche lui-même les passages utiles.
+def memoire_rattachee():
+    conf = json.loads((RACINE / "config" / "dossiers.json").read_text(encoding="utf-8"))["memoire"]
+    ok = lambda c: Path(c).exists() and not est_bloque(Path(c).resolve())
+    return [c for c in conf.get("dossiers") or [] if ok(c)], [c for c in conf.get("toujours") or [] if ok(c)]
+
+
+def notes_pour(question, budget=4000):
+    """Passages des notes rattachées qui parlent de la question → (texte pour l'IA, noms des fichiers utilisés)."""
+    dossiers, toujours = memoire_rattachee()
+    if not (dossiers or toujours) or not str(question or "").strip():
+        return "", []
+    try:
+        return notes.bloc(dossiers, toujours, str(question)[-2000:], budget)
+    except Exception:
+        return "", []
+
+
+def gerer_memoire_rattachee(demande):
+    """Ajouter / retirer un dossier (cherché au besoin) ou un fichier (toujours lu) rattaché à la mémoire."""
+    f = RACINE / "config" / "dossiers.json"
+    conf = json.loads(f.read_text(encoding="utf-8"))
+    m = conf["memoire"]
+    cle = "toujours" if demande.get("genre") == "fichier" else "dossiers"
+    chemin = Path(str(demande.get("chemin") or "").strip().strip('"'))
+    if demande.get("action") == "retirer":
+        m[cle] = [c for c in m.get(cle) or [] if Path(c) != chemin]
+        ecrire_json(f, conf, f"Mémoire : {chemin.name} n'est plus rattaché")
+        return {"ok": True, "memoire": m}
+    if not chemin.is_absolute() or not (chemin.is_file() if cle == "toujours" else chemin.is_dir()):
+        raise ValueError("introuvable : choisis un " + ("fichier" if cle == "toujours" else "dossier") + " qui existe")
+    if est_bloque(chemin.resolve()):
+        raise ValueError("dossier système ou secret : il reste interdit à l'IA")
+    if cle == "toujours" and chemin.suffix.lower() not in notes.EXTENSIONS:
+        raise ValueError("fichier texte seulement (.md, .txt)")
+    m[cle] = [c for c in m.get(cle) or [] if Path(c) != chemin] + [str(chemin.resolve())]
+    ecrire_json(f, conf, f"Mémoire : {chemin.name} rattaché")
+    # pour que l'agent puisse aussi ouvrir ces notes, leur dossier devient visible dans l'explorateur
+    dossier = (chemin if cle == "dossiers" else chemin.parent).resolve()
+    if not any(d == dossier or d in dossier.parents for d in (v["chemin"] for v in racines()[0].values())):
+        gerer_dossier({"action": "ajouter", "chemin": str(dossier), "nom": dossier.name})
+    return {"ok": True, "memoire": json.loads(f.read_text(encoding="utf-8"))["memoire"]}
 
 
 def apprendre(message, cat):
@@ -1540,7 +1585,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
                       if m.get("role") in ("user", "assistant") and m.get("content")]
         outils = {"ollama": ollama, "racines": racines, "chemin_autorise": chemin_autorise, "est_bloque": est_bloque,
                   "lire_texte": lire_texte, "lecteurs": lecteurs, "recherche": recherche, "aujourd_hui": aujourd_hui,
-                  "memoire": lire_memoire, "ecrire": ecrire, "ecriture_autorisee": ecriture_autorisee,
+                  "memoire": lire_memoire, "notes": notes_pour, "memoire_rattachee": memoire_rattachee, "ecrire": ecrire, "ecriture_autorisee": ecriture_autorisee,
                   "connecteurs": connecteurs, "presentation": presentation_oroom}
         debut = time.time()
         agent = None
@@ -1652,7 +1697,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 return self.envoyer_json({"ok": True})
             return self.envoyer_json({"erreur": "action inconnue"}, 400)
         if self.path in ("/api/terminal", "/api/explorateur", "/api/reglages", "/api/connecteurs", "/api/roles", "/api/dossiers",
-                         "/api/profil", "/api/annuler", "/api/atelier", "/api/priorite", "/api/choisir", "/api/memoire_depart",
+                         "/api/profil", "/api/annuler", "/api/atelier", "/api/priorite", "/api/choisir", "/api/memoire_depart", "/api/memoire_rattachee",
                          "/api/dossier_ia"):
             try:
                 demande = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
@@ -1682,6 +1727,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     return self.envoyer_json(changer_priorite(demande))
                 if self.path == "/api/choisir":
                     return self.envoyer_json(choisir_chemin(demande))
+                if self.path == "/api/memoire_rattachee":
+                    return self.envoyer_json(gerer_memoire_rattachee(demande))
                 return self.envoyer_json(gerer_connecteur(demande))
             except (PermissionError, ValueError, KeyError) as e:
                 return self.envoyer_json({"erreur": str(e)}, 400)
@@ -1741,6 +1788,17 @@ class Gestionnaire(BaseHTTPRequestHandler):
         memoire = lire_memoire()
         contexte_memoire = ("\n\nCe que tu sais de l'utilisateur (sers-t'en sans le réciter) :\n<<<\n"
                             + memoire[:MAX_MEMOIRE_IA] + "\n>>>") if memoire else ""
+        if not modifier:      # notes rattachées : seulement les passages qui parlent de la question
+            question = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "user"), "")
+            try:
+                budget = max(1500, min(6000, int(int(reglage_atelier("contexte")) * 0.5)))
+            except (TypeError, ValueError):
+                budget = 3000
+            texte_notes, fichiers_notes = notes_pour(question, budget)
+            if texte_notes:
+                contexte_memoire += ("\n\nExtraits des notes de l'utilisateur (ses dossiers de mémoire), choisis pour cette "
+                                     "question ; sers-t'en s'ils répondent, sans les réciter :\n<<<\n" + texte_notes + "\n>>>")
+                self.evenement({"type": "notes", "fichiers": fichiers_notes})
 
         # 0b. Fichier joint (lecture seule, via la liste blanche)
         contexte_fichier, note_fichier = "", ""

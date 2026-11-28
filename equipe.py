@@ -21,6 +21,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import calcul
+
 RACINE = Path(__file__).resolve().parent
 AGENTS = {
     "capitaine": {"nom": "Capitaine", "role": "réfléchit et décide de la prochaine action"},
@@ -34,7 +36,7 @@ PRECISIONS = {}   # mission → [textes] : ce que l'utilisateur ajoute pendant q
 VERROU_PRECISIONS = threading.Lock()
 CONSIGNE_PLAN = (
     "PHASE DE PRÉPARATION — tu ne modifies AUCUN fichier et ne lances AUCUNE commande pour l'instant "
-    "(outils disponibles : lecture, Internet, et les connecteurs s'il y en a).\n"
+    "(outils disponibles : lecture, Internet, calcul, et les connecteurs s'il y en a).\n"
     "0. Tu ne connais PAS le contenu du PC. Si la tâche parle d'un dossier, d'un fichier ou de ce qu'il contient, "
     "ouvre-le D'ABORD avec les outils (lister_dossier, chercher_fichiers, lire_fichier) : n'invente jamais un nom de fichier ni un contenu.\n"
     "1. Si la tâche est une simple question, un résumé ou une recherche SANS aucun fichier à modifier ni commande à lancer : "
@@ -64,8 +66,9 @@ def config():
 # Permission de chaque outil : « libre » (sans demander), « accord » (fenêtre ✋), « jamais » (outil retiré à l'agent).
 # Les commandes ne peuvent jamais être « libres » : une commande ne se rattrape pas (pas de copie de secours).
 PERMISSIONS_DEFAUT = {"lister_dossier": "libre", "chercher_fichiers": "libre", "lire_fichier": "libre",
-                      "chercher_internet": "libre", "lire_page_web": "libre",
-                      "remplacer_texte": "accord", "ecrire_fichier": "accord", "executer_commande": "accord"}
+                      "chercher_internet": "libre", "lire_page_web": "libre", "calculer": "libre",
+                      "remplacer_texte": "accord", "ecrire_fichier": "accord", "recopier_elements": "accord",
+                      "executer_commande": "accord"}
 JAMAIS_LIBRE = {"executer_commande"}
 
 
@@ -95,6 +98,13 @@ OUTILS = [
     outil("chercher_internet", "Cherche sur Internet et renvoie le texte des meilleures pages avec leurs adresses.",
           {"requete": {"type": "string", "description": "3 à 8 mots-clés"}}, ["requete"]),
     outil("lire_page_web", "Lit le texte d'une page web précise.", {"url": {"type": "string"}}, ["url"]),
+    outil("calculer", "Calcule EXACTEMENT une expression (syntaxe Python) : ne calcule jamais de tête. Dates : "
+          "jour_semaine('2026-12-02'), date_fr('2026-12-02'), jours_entre(a, b), ajouter_jours(d, n), jours_ouvres_entre(a, b), "
+          "aujourd_hui(), creneaux(debut, 'mardi, jeudi', '08:30', nombre) (prochaines dates de publication…), "
+          "semaine(d, depuis=debut). Nombres : + - * / // % **, round, sum, min, max, moyenne, mediane, sqrt, "
+          "listes [x*2 for x in …]. Ex. : round(1250 * 1.2, 2) ; sum([120, 85.5, 40]).",
+          {"expression": {"type": "string", "description": "une seule expression, ex. jours_entre('2026-11-28', '2027-01-01')"}},
+          ["expression"]),
     outil("remplacer_texte", "Modifie un fichier existant en remplaçant UN passage exact par un nouveau texte. "
           "Lis le fichier avant. 'ancien' doit être copié à l'identique et n'apparaître qu'une fois. "
           "L'utilisateur valide avant l'enregistrement.",
@@ -113,7 +123,16 @@ OUTILS = [
            "cible": CHEMIN,
            "elements": {"type": "string", "description": "quels éléments reprendre, ex. « les posts LinkedIn »"},
            "format": {"type": "string", "description": "comment écrire CHAQUE élément dans le fichier, ex. « une ligne HTML <tr> avec "
-                                                       "<td> semaine, jour, titre, média, texte complet du post »"}},
+                                                       "<td> date, titre, média, texte complet du post »"},
+           "planning": {"type": "array", "description": "OPTIONNEL : pour donner une date de publication à chaque élément, "
+                        "dans l'ordre. Oroom calcule lui-même les dates exactes. Une règle par réseau ou par source, ex. "
+                        "[{\"pour\": \"LinkedIn\", \"debut\": \"2026-12-02\", \"jours\": \"mardi, jeudi\", \"heure\": \"08:30\"}, "
+                        "{\"pour\": \"TikTok\", \"debut\": \"2026-12-02\", \"jours\": \"tous\", \"heure\": \"18:00\"}]. "
+                        "« pour » = mot qui se trouve dans le nom du fichier source ou dans l'élément (vide = tous). "
+                        "« sauf » (optionnel) = dates à sauter.",
+                        "items": {"type": "object", "properties": {
+                            "pour": {"type": "string"}, "debut": {"type": "string", "description": "AAAA-MM-JJ"},
+                            "jours": {"type": "string"}, "heure": {"type": "string"}, "sauf": {"type": "string"}}}}},
           ["sources", "cible", "elements", "format"]),
     outil("executer_commande", "Lance une commande PowerShell dans un dossier (ex. : git status, npm run build, python script.py). "
           "L'utilisateur valide avant. Jamais de commande destructrice.",
@@ -138,10 +157,14 @@ def connecteur_utile(serveur, texte):
 
 PLUSIEURS_ELEMENTS = re.compile(r"\b(posts?|publications?|articles?|fiches?|[ée]l[ée]ments?|lignes?|entr[ée]es?|produits?|"
                                 r"contacts?|tous les|toutes les|chaque|calendrier|catalogue|inventaire|liste)\b", re.I)
-LECTURE = {"lister_dossier", "chercher_fichiers", "lire_fichier", "chercher_internet", "lire_page_web"}
+# La tâche demande un calcul (date, durée, montant, total…) : le résultat doit venir de l'outil calculer, pas de la tête de l'IA.
+DEMANDE_CALCUL = re.compile(r"\b(combien|quel jour|quelle date|jours? de la semaine|jours? ouvr[ée]s|total|somme|moyenne|"
+                            r"pourcentage|calcul\w*|ttc|tva|diff[ée]rence|reste-t-il|dans \d+ (jours|semaines|mois)|"
+                            r"il y a \d+|[àa] quelle date|quand tombe|tombera|d'ici)\b|\d+\s*%|\d\s*[-+*/x×]\s*\d", re.I)
+LECTURE = {"lister_dossier", "chercher_fichiers", "lire_fichier", "chercher_internet", "lire_page_web", "calculer"}
 PERSONNAGE = {"lister_dossier": ("archiviste", "archives", "explore"), "chercher_fichiers": ("archiviste", "archives", "fouille"),
               "lire_fichier": ("archiviste", "archives", "lit"), "chercher_internet": ("eclaireur", "internet", "cherche"),
-              "lire_page_web": ("eclaireur", "internet", "lit une page"), "remplacer_texte": ("redactrice", "atelier", "prépare une modification"),
+              "lire_page_web": ("eclaireur", "internet", "lit une page"), "calculer": ("analyste", "terminal", "calcule"), "remplacer_texte": ("redactrice", "atelier", "prépare une modification"),
               "ecrire_fichier": ("redactrice", "atelier", "prépare un fichier"),
               "recopier_elements": ("redactrice", "atelier", "recopie élément par élément"), "executer_commande": ("analyste", "terminal", "prépare une commande")}
 
@@ -364,6 +387,42 @@ class Agent:
         return f"Fichier enregistré : {f} ({len(contenu)} caractères){note}" + (f" (copie de secours : {r['sauvegarde']})" if r.get("sauvegarde") else "")
 
     # ------------------------------------------------------------------ recopie fidèle, élément par élément
+    def calculer(self, expression):
+        self.calculs += 1
+        return calcul.calculer(expression)
+
+    def calcul_non_verifie(self, messages, contenu):
+        """Garde-fou : la tâche demande un calcul et la réponse donne un résultat chiffré sans avoir utilisé calculer
+        (une IA locale « devine » et se trompe sans le dire). On refuse cette réponse une fois."""
+        if self.calculs or self.calcul_relance or not DEMANDE_CALCUL.search(self.tache) or not re.search(r"\d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche", contenu or "", re.I):
+            return False
+        self.calcul_relance = True
+        messages.append({"role": "user", "content": "Tu as donné un résultat calculé de tête : il peut être faux. Utilise MAINTENANT "
+                                                    "l'outil calculer pour chaque calcul (dates, jours, montants…), puis réponds "
+                                                    "uniquement avec ses résultats."})
+        self.emettre({"type": "narration", "texte": "🧮 Je vérifie le calcul avant de répondre."})
+        self.etat("analyste", "terminal", "vérifie le calcul", "")
+        return True
+
+    def _planning(self, planning, nombre):
+        """Règles de planning → pour chaque règle, la liste exacte de ses créneaux (calculés par le programme)."""
+        if isinstance(planning, str):
+            try:
+                planning = json.loads(planning) if planning.strip() else []
+            except ValueError:
+                raise ValueError("planning illisible : donne une liste de règles {pour, debut, jours, heure}") from None
+        if isinstance(planning, dict):
+            planning = [planning]
+        regles = []
+        for r in planning or []:
+            if not isinstance(r, dict) or not r.get("debut"):
+                continue
+            regles.append({"pour": self._normal(str(r.get("pour") or "")),
+                           "dates": calcul.creneaux(r["debut"], r.get("jours") or "tous", r.get("heure") or "09:00",
+                                                    max(1, min(1000, nombre)), r.get("sauf")),
+                           "debut": r["debut"], "pris": 0})
+        return regles
+
     def _ia(self, consigne, max_sortie=None):
         """Un petit appel à l'IA, sans outil ni historique : une seule tâche minuscule à la fois."""
         options = {"num_ctx": self.conf["contexte"], "temperature": 0}
@@ -376,11 +435,11 @@ class Agent:
         texte = (r.get("message", {}).get("content") or "").strip()
         return re.sub(r"^```[\w-]*\n|\n```$", "", texte).strip()      # sans les ``` qu'ajoutent certaines IA
 
-    def recopier_elements(self, sources, cible, elements, format):
+    def recopier_elements(self, sources, cible, elements, format, planning=None):
         """C'est le PROGRAMME qui tient le fil, pas l'IA : il lit les sources en entier, fait lister les éléments morceau par
         morceau, puis fait écrire CHAQUE élément séparément avec son extrait sous les yeux, vérifie que les textes sont bien
         recopiés (pas reformulés), et assemble le fichier. Chaque appel à l'IA est minuscule : rien ne déborde."""
-        textes = []
+        textes, noms_sources = [], []
         for chemin in [c.strip().strip('"') for c in re.split(r"[;\n]", str(sources)) if c.strip()]:
             _, _, f = self.resoudre(chemin)
             if self.o["lecteurs"] and f.suffix.lower() in self.o["lecteurs"].DOCUMENTS:
@@ -388,7 +447,12 @@ class Agent:
             else:
                 t = self.o["lire_texte"](f)
             textes.append(re.sub(r"(?is)<(style|script)\b.*?</\1>", "", t))   # le style d'une page n'est pas un élément
+            noms_sources.append(f.name)
         source = "\n\n".join(textes)
+        bornes, x = [], 0                           # où commence chaque source dans le texte assemblé
+        for t, nom in zip(textes, noms_sources):
+            bornes.append((x, self._normal(nom)))
+            x += len(t) + 2
         if not source.strip():
             return "ÉCHEC : sources vides ou illisibles."
         taille = self.lecture_max()
@@ -415,7 +479,15 @@ class Agent:
             return f"ÉCHEC : je n'ai trouvé aucun élément ({elements}) dans les sources."
         ordre = sorted(range(len(titres)), key=lambda i: pos_titres[i])
         titres, pos_titres = [titres[i] for i in ordre], [pos_titres[i] for i in ordre]
+        titres, pos_titres = self.completer_inventaire(source, titres, pos_titres)
         self.emettre({"type": "narration", "texte": f"📋 {len(titres)} élément(s) trouvé(s) : " + " · ".join(t[:50] for t in titres)})
+
+        try:
+            regles = self._planning(planning, len(titres))
+        except ValueError as e:
+            return f"ÉCHEC : {e}"
+        debut_planning = min((r["dates"][0] for r in regles if r["dates"]), default=None)
+        dates_donnees = []
 
         # 2. chaque élément, un par un, avec SON extrait sous les yeux
         morceaux, a_verifier = [], []
@@ -428,18 +500,42 @@ class Agent:
             extrait = source[max(avant, k - 800):k + taille]
             self.etat("redactrice", "atelier", "recopie", f"{i + 1}/{len(titres)} · {titre[:40]}")
             self.emettre({"type": "narration", "texte": f"📄 {len(morceaux) + 1} : {titre[:80]}"})
-            consigne = (f"Extrait d'un fichier :\n<<<\n{extrait}\n>>>\n\nÉlément à traiter : « {titre} ».\n"
+            quand = ""
+            if regles:
+                nom_src = next((n for b, n in reversed(bornes) if b <= k), "")
+                fin_el = pos_titres[i + 1] if i + 1 < len(pos_titres) else len(source)
+                propre = self._normal(source[k:fin_el])
+                regle = (next((r for r in regles if r["pour"] and r["pour"] in nom_src and r["pris"] < len(r["dates"])), None)
+                         or next((r for r in regles if r["pour"] and r["pour"] in propre and r["pris"] < len(r["dates"])), None)
+                         or next((r for r in regles if not r["pour"] and r["pris"] < len(r["dates"])), None))
+                if regle:
+                    dt = regle["dates"][regle["pris"]]
+                    regle["pris"] += 1
+                    quand = calcul.date_fr(dt)
+                    dates_donnees.append((titre, quand, dt))
+                    num_semaine = f"semaine {calcul.semaine(dt, depuis=debut_planning)}"
+                    quand = ("DATE : là où le format demande la date, le jour, l'heure ou la semaine de publication, écris "
+                             "EXACTEMENT le repère [[DATE]] (Oroom le remplacera par la vraie date calculée) et, si le format "
+                             "demande la semaine, [[SEMAINE]]. N'utilise PAS les dates, jours ou semaines écrits dans l'extrait.\n")
+            consigne = (f"Extrait d'un fichier :\n<<<\n{extrait}\n>>>\n\nÉlément à traiter : « {titre} ».\n{quand}"
                         f"Écris UNIQUEMENT cet élément, au format suivant : {format}\n"
                         "Recopie les textes MOT POUR MOT depuis l'extrait (ponctuation et retours à la ligne compris) : ne résume pas, "
                         "ne reformule pas, n'ajoute rien. Pas d'explication, pas d'autre élément, pas de ```.")
             bout = self._ia(consigne)
+            if quand and "[[DATE]]" not in bout:
+                bout = self._ia(consigne + "\nATTENTION : le repère [[DATE]] manquait. Écris-le là où va la date.")
             fidele = self.fidelite(bout, extrait)
             if fidele < 0.8:                       # reformulé : on recommence une fois, plus strictement
                 bout2 = self._ia(consigne + "\nATTENTION : ta première version avait reformulé le texte. Recopie-le EXACTEMENT.")
-                if self.fidelite(bout2, extrait) > fidele:
+                if self.fidelite(bout2, extrait) > fidele and (not quand or "[[DATE]]" in bout2):
                     bout, fidele = bout2, self.fidelite(bout2, extrait)
             if fidele < 0.8:
                 a_verifier.append(f"« {titre[:60]} »")
+            if quand:
+                if "[[DATE]]" in bout:
+                    bout = bout.replace("[[DATE]]", dates_donnees[-1][1]).replace("[[SEMAINE]]", num_semaine)
+                else:
+                    a_verifier.append(f"« {titre[:60]} » (date à ajouter : {dates_donnees[-1][1]})")
             morceaux.append(bout)
             deja += " " + self._normal(bout)
 
@@ -459,7 +555,7 @@ class Agent:
         id_racine, rel, f = self.resoudre(cible) if Path(cible).exists() else self.resoudre_nouveau(cible)
         self.o["ecriture_autorisee"](id_racine, rel)
         ancien = self.o["lire_texte"](f).replace("\r\n", "\n") if f.exists() else ""
-        if self.permissions.get("ecrire_fichier") != "libre" and not self.valider(
+        if self.permissions.get("recopier_elements") != "libre" and not self.valider(
                 {"action": "modifier" if ancien else "creer", "racine": id_racine, "chemin": rel, "nom": f.name,
                  "ancien": ancien, "nouveau": contenu}):
             return "REFUSÉ par l'utilisateur : rien n'a été écrit."
@@ -471,7 +567,47 @@ class Agent:
             bilan += " ; À VÉRIFIER (le texte n'a peut-être pas été recopié mot pour mot) : " + ", ".join(a_verifier)
         else:
             bilan += " ; textes vérifiés : recopiés fidèlement depuis la source"
+        if dates_donnees:
+            bilan += (f" ; dates calculées par Oroom pour {len(dates_donnees)} élément(s), du {dates_donnees[0][1]} "
+                      f"au {max(dates_donnees, key=lambda d: d[2])[1]}")
+        elif regles:
+            bilan += " ; AUCUNE règle de planning ne correspondait aux éléments (vérifie « pour »)"
         return bilan + (f" (copie de secours : {r['sauvegarde']})" if r.get("sauvegarde") else "")
+
+    @staticmethod
+    def _balise(source, k):
+        """(balise, classe) qui ouvre juste avant la position k, si le texte commence là (sinon None)."""
+        d = source.rfind("<", max(0, k - 400), k + 1)
+        m = re.match(r"<(\w+)([^>]*)>", source[d:]) if d >= 0 else None
+        if not m or not re.fullmatch(r"[\s\d.)#-]{0,12}", source[d + m.end():k]):
+            return None
+        c = re.search(r'class\s*=\s*"([^"]*)"', m.group(2))
+        return m.group(1).lower(), (c.group(1).strip() if c else "")
+
+    def completer_inventaire(self, source, titres, pos):
+        """Si la plupart des titres trouvés par l'IA sont dans la MÊME balise (ex. <div class="title">), ce sont les titres
+        des éléments : le programme reprend alors toutes les balises de ce genre (un titre oublié par l'IA est rattrapé,
+        une phrase de texte prise pour un titre est écartée)."""
+        import html as _h
+        from collections import Counter
+        cles = [self._balise(source, k) for k in pos]
+        compte = Counter(c for c in cles if c)
+        if not compte:
+            return titres, pos
+        (balise, classe), n = compte.most_common(1)[0]
+        if n < 2 or n < len(titres) / 2:
+            return titres, pos
+        motif = (rf'<{balise}\b[^>]*class\s*=\s*"\s*{re.escape(classe)}\s*"[^>]*>' if classe
+                 else rf"<{balise}\s*>")
+        nouveaux, positions = [], []
+        for m in re.finditer(motif, source, re.I):
+            fin = source.find("<", m.end())
+            brut = source[m.end():fin if fin >= 0 else len(source)]
+            texte = re.sub(r"\s+", " ", _h.unescape(brut)).strip()
+            if 6 <= len(texte) <= 300:
+                nouveaux.append(texte)
+                positions.append(m.end() + len(brut) - len(brut.lstrip()))
+        return (nouveaux, positions) if len(nouveaux) >= n else (titres, pos)
 
     @staticmethod
     def _normal(t):
@@ -495,7 +631,9 @@ class Agent:
     def fidelite(self, bout, extrait):
         """Part des phrases du texte écrit qu'on retrouve telles quelles dans l'extrait (1.0 = tout est recopié)."""
         src = self._normal(extrait)
-        phrases = [x.strip() for x in re.split(r"[.!?\n]+", self._normal(bout)) if len(x.strip()) >= 25]
+        bout = re.sub(r"\[\[(DATE|SEMAINE)\]\]", "\n", bout)
+        # chaque cellule / ligne / phrase à part : deux cellules voisines ne sont pas forcément voisines dans la source
+        phrases = [x for x in (self._normal(m) for m in re.split(r"<[^>]+>|\n|(?<=[.!?])\s", bout)) if len(x) >= 25]
         if not phrases:
             return 1.0
         return sum(1 for x in phrases if x in src) / len(phrases)
@@ -592,11 +730,25 @@ class Agent:
             "4. N'invente jamais un chemin, un nom de fichier ni un contenu : tout ce que tu dis du PC doit venir d'un outil utilisé "
             "dans cette tâche (sinon, ouvre d'abord). N'écris jamais dans un fichier *_VISION.md.\n"
             "5. Utilise chercher_internet seulement si l'information n'est pas sur le PC ou doit être à jour.\n"
+            "Tout calcul (date, jour de la semaine, nombre de jours, montant, total, pourcentage, comptage) : utilise calculer, "
+            "JAMAIS de tête. Dates de publication de plusieurs éléments : le paramètre planning de recopier_elements.\n"
             "Recopier un texte (post, paragraphe, citation) : il doit être SOUS TES YEUX, mot pour mot, dans un résultat d'outil "
             "récent ; sinon relis le morceau du fichier (a_partir_de) juste avant. Ne recopie jamais de mémoire, n'invente jamais un contenu.\n"
             "6. Quand c'est fini, réponds en français, court et clair : ce que tu as fait, ce qui a été modifié, ce qui reste éventuellement.\n"
             f"Dossiers accessibles :\n{dossiers}\n"
-            "Ce que tu sais de l'utilisateur :\n" + self.o["memoire"]()[:2500])
+            "Ce que tu sais de l'utilisateur :\n" + self.o["memoire"]()[:2500] + self.notes_systeme())
+
+    def notes_systeme(self):
+        """Dossiers rattachés à la mémoire : où ils sont, et les passages qui parlent de la tâche (cherchés par Oroom)."""
+        if not self.o.get("notes") or not self.o.get("memoire_rattachee"):
+            return ""
+        dossiers, toujours = self.o["memoire_rattachee"]()
+        if not (dossiers or toujours):
+            return ""
+        texte, _ = self.o["notes"](getattr(self, "tache", "") or "", max(1500, min(5000, int(self.conf["contexte"] * 0.3))))
+        return ("\nNotes de l'utilisateur (dossiers de mémoire, à ouvrir avec chercher_fichiers / lire_fichier si la tâche "
+                "en a besoin) : " + " ; ".join(dossiers + toujours)
+                + (f"\nPassages de ces notes qui parlent de la tâche :\n<<<\n{texte}\n>>>" if texte else ""))
 
     def alleger(self, messages):
         """La mémoire de travail de l'IA (contexte) est limitée : si la conversation de la mission approche de la limite,
@@ -820,6 +972,8 @@ class Agent:
                     continue
                 if self.reponse_non_verifiee(messages):
                     continue
+                if self.calcul_non_verifie(messages, contenu):
+                    continue
                 break
             self.emettre({"type": "narration", "texte": contenu})
             permis = {o["function"]["name"] for o in outils_lecture}
@@ -872,6 +1026,7 @@ class Agent:
     def lancer(self, tache, historique=None):
         conf = self.conf
         self.tache, self.outils_utilises, self.deja_relance = tache, 0, False
+        self.calculs, self.calcul_relance = 0, False
         self.plan_valide, self.ecritures, self.relances_plan, self.fichiers_ecrits = "", 0, 0, set()
         self.lus, self.oriente_recopie = set(), False
         self.emettre({"type": "equipe", "agents": [{"id": k, **v} for k, v in AGENTS.items()], "modele": conf["modele"],
@@ -905,6 +1060,8 @@ class Agent:
                     self.emettre({"type": "narration", "texte": contenu})
                     continue
                 if self.reponse_non_verifiee(messages):
+                    continue
+                if self.calcul_non_verifie(messages, contenu):
                     continue
                 if self.plan_pas_fini(messages, contenu):
                     continue

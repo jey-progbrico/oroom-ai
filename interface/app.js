@@ -860,6 +860,12 @@ async function envoyer(depuisFile) {
             `${ev.vitesse} jetons/s · ${Math.round((Date.now() - debut) / 1000)} s au total` +
             (ev.jetons ? ` · ${nb(ev.jetons.entree + ev.jetons.sortie)} jetons` : "");
           compterJetons(conv, ev.jetons, info.nom);
+        } else if (ev.type === "notes") {
+          const n = document.createElement("div");
+          n.className = "sources";
+          n.textContent = "📒 Notes utilisées : " + ev.fichiers.join(" · ");
+          n.title = "Passages trouvés par Oroom dans les dossiers rattachés à ta mémoire (Paramètres › Général)";
+          b.stats.after(n);
         } else if (ev.type === "memoire") {
           const n = document.createElement("div");
           n.className = "memorise";

@@ -3,6 +3,13 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.9
+
+- Nouveau en mode équipe : l'outil « calculer ». Une IA locale devine les calculs et se trompe souvent sans le dire (jour de la semaine d'une date, nombre de jours, totaux, pourcentages). Maintenant, elle écrit le calcul et c'est Oroom qui le fait, exactement. Un seul outil couvre les dates, les montants, les comptages et les listes.
+- Dates de publication automatiques : dans une recopie élément par élément (par exemple un calendrier de posts), tu donnes ta règle (« à partir du 2 décembre, mardi et jeudi à 8 h 30 pour LinkedIn ») et Oroom attribue lui-même une date exacte à chaque post, sans doublon ni jour inventé.
+- Nouveau : des dossiers rattachés à la mémoire (Paramètres › Général). Ajoute ton dossier de notes (un « second cerveau », par exemple) : à chaque question, Oroom y cherche lui-même les passages qui parlent du sujet et les donne à l'IA, même si le dossier est cent fois trop gros pour elle. La ligne « 📒 Notes utilisées » montre où il a trouvé l'information. Tu peux aussi choisir un ou deux fichiers toujours lus. Oroom ne modifie jamais ces notes.
+- Correction : la page Réglages › Agent ne s'ouvrait plus depuis la 2026.11.8.
+
 ## 2026.11.8
 
 - Nouveau en mode équipe : la recopie fidèle, élément par élément. Quand tu demandes un fichier qui reprend plusieurs éléments d'autres fichiers (par exemple un calendrier avec tous les posts d'un kit), Oroom fait l'inventaire, recopie chaque élément séparément avec son texte sous les yeux de l'IA, vérifie que c'est bien du mot pour mot, puis assemble le fichier. Même une petite IA va jusqu'au bout sans résumer ni inventer ; un élément douteux est signalé « à vérifier ».

@@ -250,9 +250,32 @@ function general(zone) {
                    `<button class="bouton-secondaire" id="r-questionnaire">Répondre / modifier</button>`)}
     ${ligneReglage("Mémoire", "Tout ce que les IA savent de toi : tes réponses, ce que tu as écrit, et ce qu'elles ont appris toutes seules.",
                    `<button class="bouton-secondaire" id="r-memoire">Ouvrir la mémoire</button>`)}
+    ${ligneReglage("Dossiers rattachés à la mémoire", "Tes notes (un « second cerveau », par exemple). À chaque question, Oroom y cherche lui-même les passages qui parlent du sujet et les donne à l'IA. Il ne les modifie jamais.",
+                   `<button class="bouton-secondaire" id="r-ratt-dossier">Ajouter un dossier</button>`)}
+    ${ligneReglage("Fichiers toujours lus", "Un ou deux fichiers importants (.md, .txt), donnés à l'IA à chaque question, en plus de la mémoire.",
+                   `<button class="bouton-secondaire" id="r-ratt-fichier">Ajouter un fichier</button>`)}
+    <div id="r-rattaches"></div>
     <h3>Derniers changements de réglages</h3>
     <div id="r-historique"><p class="aide-reglage">Chargement…</p></div>`;
   zone.querySelector("#r-questionnaire").onclick = () => questionnaireReglages(zone);
+  const afficherRattaches = (m) => {
+    const liste = [...(m.dossiers || []).map((c) => ["dossier", "📁", c]), ...(m.toujours || []).map((c) => ["fichier", "📄", c])];
+    const z = zone.querySelector("#r-rattaches");
+    z.innerHTML = liste.map(([, i, c], k) => `<div class="ligne-reglage"><div><code>${i} ${echapper(c)}</code></div>
+      <div class="controle"><button class="bouton-secondaire" data-k="${k}">Retirer</button></div></div>`).join("");
+    z.querySelectorAll("button[data-k]").forEach((b) => (b.onclick = () => { const [g, , c] = liste[b.dataset.k]; rattacher(g, "retirer", c); }));
+  };
+  const rattacher = async (genre, action, chemin) => {
+    try {
+      if (!chemin) chemin = await parcourir(genre, genre === "fichier" ? "Fichier toujours lu par l'IA" : "Dossier de notes à rattacher à la mémoire");
+      if (!chemin) return;
+      afficherRattaches((await posterJson("/api/memoire_rattachee", { genre, action, chemin })).memoire);
+      toast("Enregistré");
+    } catch (e) { toast(e.message); }
+  };
+  zone.querySelector("#r-ratt-dossier").onclick = () => rattacher("dossier", "ajouter");
+  zone.querySelector("#r-ratt-fichier").onclick = () => rattacher("fichier", "ajouter");
+  fetch("/api/memoire").then((r) => r.json()).then(afficherRattaches).catch(() => {});
   zone.querySelector("#r-memoire").onclick = () => { document.querySelector(".voile-reglages")?.remove(); $("#bouton-memoire").click(); };
   zone.querySelector("#r-prenom").onchange = (e) => { changerPref("prenom", e.target.value.trim()); posterJson("/api/profil", { prenom: e.target.value.trim() }).catch(() => {}); };
   afficherHistorique(zone);
