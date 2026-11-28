@@ -43,6 +43,8 @@ CONSIGNE_PLAN = (
     "dans ce format exact :\n"
     "PLAN\n1. … (action concrète, avec le chemin complet du fichier ou la commande)\n2. …\n"
     "3 à 7 étapes maximum, une ligne chacune, en français simple. Rien d'autre après le plan.\n"
+    "Long fichier à produire (beaucoup d'éléments : posts, lignes, sections…) : découpe l'ÉCRITURE en plusieurs étapes de "
+    "3 ou 4 éléments chacune (ex. « Écrire le début du fichier et les éléments 1 à 3 », puis « Ajouter à la suite les éléments 4 à 6 »…).\n"
     "3. Si la conversation contient déjà un PLAN proposé et que l'utilisateur te demande maintenant de le lancer "
     "(« vas-y », « ok », « lance-le »…) : reprends CE plan tel quel (ligne PLAN puis ses étapes), sans tout réexplorer.")
 # La tâche parle du contenu du PC (dossier, fichier, document, chemin, nom avec extension…) : l'agent doit ouvrir avant de répondre.
@@ -85,7 +87,10 @@ OUTILS = [
     outil("chercher_fichiers", "Cherche des fichiers dans un dossier et ses sous-dossiers, par nom et/ou par texte contenu.",
           {"dossier": CHEMIN, "nom": {"type": "string", "description": "morceau du nom de fichier (optionnel)"},
            "texte": {"type": "string", "description": "texte à trouver dans les fichiers texte (optionnel)"}}, ["dossier"]),
-    outil("lire_fichier", "Lit un fichier : texte, code, Markdown, PDF, Excel, Word, PowerPoint.", {"chemin": CHEMIN}, ["chemin"]),
+    outil("lire_fichier", "Lit un fichier : texte, code, Markdown, PDF, Excel, Word, PowerPoint. Un long fichier est donné par "
+          "morceaux : pour lire la suite, rappelle l'outil avec a_partir_de = le nombre indiqué à la fin.",
+          {"chemin": CHEMIN, "a_partir_de": {"type": "integer", "description": "position (en caractères) où reprendre la lecture"}},
+          ["chemin"]),
     outil("chercher_internet", "Cherche sur Internet et renvoie le texte des meilleures pages avec leurs adresses.",
           {"requete": {"type": "string", "description": "3 à 8 mots-clés"}}, ["requete"]),
     outil("lire_page_web", "Lit le texte d'une page web précise.", {"url": {"type": "string"}}, ["url"]),
@@ -93,12 +98,33 @@ OUTILS = [
           "Lis le fichier avant. 'ancien' doit être copié à l'identique et n'apparaître qu'une fois. "
           "L'utilisateur valide avant l'enregistrement.",
           {"chemin": CHEMIN, "ancien": {"type": "string"}, "nouveau": {"type": "string"}}, ["chemin", "ancien", "nouveau"]),
-    outil("ecrire_fichier", "Crée un nouveau fichier texte (ou réécrit entièrement un petit fichier). L'utilisateur valide avant.",
-          {"chemin": CHEMIN, "contenu": {"type": "string"}}, ["chemin", "contenu"]),
+    outil("ecrire_fichier", "Crée un nouveau fichier texte (ou réécrit entièrement un petit fichier). L'utilisateur valide avant. "
+          "GROS FICHIER (long HTML, longue liste…) : écris-le en plusieurs morceaux de taille raisonnable — 1er appel normal, "
+          "puis a_la_suite=true pour ajouter chaque morceau suivant à la fin du fichier.",
+          {"chemin": CHEMIN, "contenu": {"type": "string"},
+           "a_la_suite": {"type": "boolean", "description": "true = ajoute 'contenu' à la fin du fichier existant au lieu de le remplacer"}},
+          ["chemin", "contenu"]),
     outil("executer_commande", "Lance une commande PowerShell dans un dossier (ex. : git status, npm run build, python script.py). "
           "L'utilisateur valide avant. Jamais de commande destructrice.",
           {"commande": {"type": "string"}, "dossier": CHEMIN}, ["commande", "dossier"]),
 ]
+ECRIT_DANS_PLAN = re.compile(r"\b(cr[ée]er|[ée]crire|[ée]cris|modifier|remplacer|ajouter|enregistrer|g[ée]n[ée]rer|mettre [àa] jour|"
+                             r"ecrire_fichier|remplacer_texte)\b", re.I)
+DIT_AVOIR_AGI = re.compile(r"\b(j'ai (cr[ée]{2}|[ée]crit|modifi[ée]|enregistr[ée]|g[ée]n[ée]r[ée])|je vais (cr[ée]er|[ée]crire|modifier)|"
+                           r"(fichier|page) (a [ée]t[ée] )?(cr[ée]{2}|enregistr[ée]))", re.I)
+MOTS_CONNECTEUR = {"github": r"github|d[ée]p[ôo]t|\brepo|issue|pull request|commit",
+                   "notion": r"notion",
+                   "mail": r"\bmails?\b|courriels?|e-?mails?|bo[iî]te de r[ée]ception|gmail|outlook",
+                   "agenda": r"agenda|rendez-vous|\brdv\b|r[ée]union|calendrier google|planning"}
+
+
+def connecteur_utile(serveur, texte):
+    """Le connecteur `serveur` sert-il pour cette demande ? (son nom, ou un mot de son domaine)"""
+    nom = serveur.lower()
+    motif = next((m for cle, m in MOTS_CONNECTEUR.items() if cle in nom), None)
+    return nom in texte or bool(motif and re.search(motif, texte))
+
+
 LECTURE = {"lister_dossier", "chercher_fichiers", "lire_fichier", "chercher_internet", "lire_page_web"}
 PERSONNAGE = {"lister_dossier": ("archiviste", "archives", "explore"), "chercher_fichiers": ("archiviste", "archives", "fouille"),
               "lire_fichier": ("archiviste", "archives", "lit"), "chercher_internet": ("eclaireur", "internet", "cherche"),
@@ -162,7 +188,7 @@ class Agent:
     def historique_utile(self, historique):
         """La conversation jusqu'ici, des messages les plus récents aux plus anciens, tant qu'elle tient dans environ
         un tiers de la mémoire de travail de l'IA (avant : seulement les 6 derniers messages)."""
-        budget = int(self.conf.get("contexte", 16384))      # ≈ 1 caractère par jeton ici, soit ~⅓ de la fenêtre
+        budget = int(self.conf.get("contexte", 16384)) // 2   # ≈ ⅛ de la mémoire de travail : le reste sert à la mission
         garde, total = [], 0
         for m in reversed(historique or []):
             texte = str(m.get("content") or "")
@@ -229,15 +255,22 @@ class Agent:
             trouves.append(str(f))
         return "\n".join(trouves) or "Aucun fichier trouvé."
 
-    def lire_fichier(self, chemin):
+    def lire_fichier(self, chemin, a_partir_de=0):
         _, _, f = self.resoudre(chemin)
-        maxi = self.conf["lecture_max_caracteres"]
+        maxi = self.lecture_max()
         if self.o["lecteurs"] and f.suffix.lower() in self.o["lecteurs"].DOCUMENTS:
             texte = self.o["lecteurs"].lire_document(f)["texte"]
         else:
             texte = self.o["lire_texte"](f)
-        coupe = f"\n[… fichier coupé : {len(texte)} caractères au total]" if len(texte) > maxi else ""
-        return texte[:maxi] + coupe
+        try:
+            debut = max(0, min(int(a_partir_de or 0), len(texte)))
+        except (TypeError, ValueError):
+            debut = 0
+        fin = debut + maxi
+        entete = f"[suite du fichier, à partir du caractère {debut}]\n" if debut else ""
+        coupe = (f"\n[… fichier coupé : {len(texte)} caractères au total. Pour lire la suite : lire_fichier avec "
+                 f"a_partir_de={fin}]") if len(texte) > fin else ""
+        return entete + texte[debut:fin] + coupe
 
     def chercher_internet(self, requete):
         pages = self.o["recherche"].lire_pages(self.o["recherche"].chercher(requete))
@@ -280,19 +313,33 @@ class Agent:
                              "ancien": contenu, "nouveau": resultat}):
             return "REFUSÉ par l'utilisateur : le fichier n'a pas été modifié. Demande-lui ce qu'il préfère ou propose autre chose."
         r = self.o["ecrire"](id_racine, rel, resultat)
+        self.ecritures += 1
         return f"Modification enregistrée dans {f} (copie de secours : {r['sauvegarde']})."
 
-    def ecrire_fichier(self, chemin, contenu):
+    def ecrire_fichier(self, chemin, contenu, a_la_suite=False):
         id_racine, rel, f = self.resoudre(chemin) if Path(chemin).exists() else self.resoudre_nouveau(chemin)
         self.o["ecriture_autorisee"](id_racine, rel)
         ancien = self.o["lire_texte"](f).replace("\r\n", "\n") if f.exists() else ""
+        suite = a_la_suite in (True, "true", "True", 1)
+        # Fichier déjà écrit pendant CETTE mission sans a_la_suite : les petites IA oublient souvent l'option et effaceraient
+        # le morceau précédent. Si le nouveau texte ne recommence pas comme le fichier (pas une réécriture complète),
+        # c'est la suite : Oroom l'ajoute à la fin.
+        note = ""
+        if ancien and not suite and str(f) in self.fichiers_ecrits:
+            debut = lambda t: re.sub(r"\s+", " ", t.strip())[:120]
+            if debut(contenu) != debut(ancien):
+                suite, note = True, " — ajouté À LA SUITE du morceau déjà écrit (rien n'a été effacé)"
+        if suite and ancien:
+            contenu = ancien + ("" if ancien.endswith("\n") else "\n") + contenu
         if self.permissions["ecrire_fichier"] == "libre":
             pass
         elif not self.valider({"action": "modifier" if ancien else "creer", "racine": id_racine, "chemin": rel, "nom": f.name,
                              "ancien": ancien, "nouveau": contenu}):
             return "REFUSÉ par l'utilisateur : rien n'a été écrit."
         r = self.o["ecrire"](id_racine, rel, contenu)
-        return f"Fichier enregistré : {f}" + (f" (copie de secours : {r['sauvegarde']})" if r.get("sauvegarde") else "")
+        self.ecritures += 1
+        self.fichiers_ecrits.add(str(f))
+        return f"Fichier enregistré : {f} ({len(contenu)} caractères){note}" + (f" (copie de secours : {r['sauvegarde']})" if r.get("sauvegarde") else "")
 
     def resoudre_nouveau(self, chemin):
         cible = Path(chemin.strip().strip('"'))
@@ -361,7 +408,7 @@ class Agent:
             resultat = "REFUSÉ par l'utilisateur. Ne réessaie pas le même appel."
         else:
             try:
-                resultat = self.o["connecteurs"].client(serveur).appeler(outil, args)[: self.conf["lecture_max_caracteres"]]
+                resultat = self.o["connecteurs"].client(serveur).appeler(outil, args)[: self.lecture_max()]
             except Exception as e:
                 resultat = f"ERREUR : {e}"
         self.emettre({"type": "outil", "agent": "eclaireur", "outil": f"{serveur} · {outil}", "detail": "",
@@ -385,13 +432,44 @@ class Agent:
             "4. N'invente jamais un chemin, un nom de fichier ni un contenu : tout ce que tu dis du PC doit venir d'un outil utilisé "
             "dans cette tâche (sinon, ouvre d'abord). N'écris jamais dans un fichier *_VISION.md.\n"
             "5. Utilise chercher_internet seulement si l'information n'est pas sur le PC ou doit être à jour.\n"
+            "Recopier un texte (post, paragraphe, citation) : il doit être SOUS TES YEUX, mot pour mot, dans un résultat d'outil "
+            "récent ; sinon relis le morceau du fichier (a_partir_de) juste avant. Ne recopie jamais de mémoire, n'invente jamais un contenu.\n"
             "6. Quand c'est fini, réponds en français, court et clair : ce que tu as fait, ce qui a été modifié, ce qui reste éventuellement.\n"
             f"Dossiers accessibles :\n{dossiers}\n"
             "Ce que tu sais de l'utilisateur :\n" + self.o["memoire"]()[:2500])
 
+    def alleger(self, messages):
+        """La mémoire de travail de l'IA (contexte) est limitée : si la conversation de la mission approche de la limite,
+        Ollama coupe le DÉBUT sans prévenir — consignes et plan validé compris — et l'agent perd le fil. On raccourcit donc
+        d'abord les anciens résultats d'outils (fichiers lus, listes), en gardant les 2 derniers en entier."""
+        limite = int(self.conf["contexte"]) * 2.0          # ≈ 2 caractères par jeton (prudent : HTML et code en prennent plus)
+        place_outils = len(json.dumps(self.outils, ensure_ascii=False))
+        taille = lambda: sum(len(str(m.get("content") or "")) for m in messages) + place_outils + 1500   # + la réponse
+        for m in messages[:-2]:
+            for a in m.get("tool_calls") or []:
+                args = a.get("function", {}).get("arguments")
+                if isinstance(args, dict) and len(str(args.get("contenu", ""))) > 400:
+                    args["contenu"] = "[contenu déjà écrit dans le fichier, retiré pour garder de la place]"
+        outils_msgs = [m for m in messages if m.get("role") == "tool"]
+        for m in outils_msgs[:-1] if taille() > limite * 0.85 else outils_msgs[:-2]:
+            if taille() <= limite * 0.7:
+                return
+            if len(m["content"]) > 600 and not m["content"].startswith("[déjà lu"):
+                m["content"] = "[déjà lu plus haut, raccourci pour garder de la place] " + m["content"][:500] + " […]"
+        if taille() > limite * 0.85 and len(messages) > 4:   # toujours trop : on retire les plus vieux échanges de l'historique
+            for i in range(1, len(messages) - 3):
+                if taille() <= limite * 0.7:
+                    break
+                if messages[i].get("role") in ("user", "assistant") and not messages[i].get("tool_calls") and \
+                        "Plan validé" not in str(messages[i].get("content")) and "J'ai corrigé ton plan" not in str(messages[i].get("content")) \
+                        and "[Plan que j'ai proposé" not in str(messages[i].get("content")) \
+                        and messages[i] is not self.message_tache:
+                    messages[i]["content"] = "[ancien message retiré pour garder de la place]"
+
     def tour(self, messages, outils):
         """Un passage de l'IA : texte diffusé au fil de l'eau + éventuels appels d'outils."""
         conf = self.conf
+        self.alleger(messages)
         contenu, appels = "", []
         corps = {"model": conf["modele"], "messages": messages, "stream": True, "think": conf["reflexion"],
                  "keep_alive": "30m", "options": {"num_ctx": conf["contexte"], "temperature": 0.2}}
@@ -430,6 +508,125 @@ class Agent:
         self.etat("capitaine", "bureau", "vérifie sur le PC", "")
         return True
 
+    def chantier(self, etapes):
+        """Exécution du plan validé ÉTAPE PAR ÉTAPE. Chaque étape repart d'une mémoire de travail propre (consignes,
+        mission, plan) + le CARNET DE CHANTIER : les notes que l'agent a laissées aux étapes précédentes (données extraites,
+        chemins, ce qui reste). Ainsi une grosse tâche ne fait plus déborder la mémoire de l'IA et elle ne perd plus le fil."""
+        conf, carnet, etapes = self.conf, [], list(etapes)
+        budget_carnet = int(conf["contexte"]) * 0.7               # ≈ ⅓ de la mémoire de travail, en caractères
+        ajoutees, i = 0, 0
+        while i < len(etapes):
+            etape = etapes[i]
+            i += 1
+            n = len(etapes)
+            self.emettre({"type": "narration", "texte": f"🧱 Étape {i}/{n} : {etape}"})
+            self.etat("capitaine", "bureau", f"étape {i}/{n}", etape[:60])
+            while carnet and sum(map(len, carnet)) > budget_carnet:   # carnet trop gros : on résume les plus vieilles notes
+                j = next((k for k, c in enumerate(carnet) if len(c) > 900), None)
+                if j is None:
+                    break
+                carnet[j] = carnet[j][:800] + " […]"
+            notes = "\n\n".join(carnet) or "(vide : c'est la première étape)"
+            messages = [{"role": "system", "content": self.systeme() + "\n\n=== CHANTIER EN COURS ===\n"
+                         f"MISSION : {self.tache}\n\nPLAN VALIDÉ PAR L'UTILISATEUR :\n" + "\n".join(f"{k}. {e}" for k, e in enumerate(etapes, 1))
+                         + f"\n\nCARNET DE CHANTIER (tes notes des étapes déjà faites) :\n{notes}\n\n"
+                         f"Fais MAINTENANT uniquement l'étape {i} : {etape}\n"
+                         "Utilise les outils. Ne redemande pas confirmation, ne pose pas de question. Fichier long à lire : lis-le "
+                         "par morceaux (a_partir_de). Fichier long à écrire : écris-le en plusieurs morceaux (a_la_suite=true).\n"
+                         + ("Prends les données dans le carnet si elles y sont EN ENTIER. S'il en manque, relis la source (par "
+                            "morceaux) juste pour les éléments de cette étape. N'INVENTE JAMAIS un contenu : tout texte écrit doit "
+                            "venir mot pour mot du carnet ou d'un fichier lu.\n" if ECRIT_DANS_PLAN.search(etape) and carnet else "")
+                         + "Quand l'étape est faite, réponds par une NOTE pour le carnet : ce que tu as fait, et TOUTES les informations "
+                         "dont les étapes suivantes auront besoin (données extraites en entier et MOT POUR MOT, chemins exacts, ce qui reste "
+                         "à faire). Si tout ne tient pas, dis précisément quels éléments manquent dans la note."},
+                        {"role": "user", "content": f"Fais maintenant l'étape {i} : {etape}"}]
+            self.message_tache = messages[1]
+            ecrit_avant, relance, note = self.ecritures, False, ""
+            for _ in range(conf.get("chantier_tours_par_etape", 10)):
+                self.prendre_precisions(messages)
+                note, appels = self.tour(messages, self.outils)
+                if appels:
+                    self.emettre({"type": "narration", "texte": note})
+                    messages += self.outils_du_tour(appels)
+                    continue
+                if self.prendre_precisions(messages):
+                    continue
+                if not relance and ECRIT_DANS_PLAN.search(etape) and self.ecritures == ecrit_avant:
+                    relance = True               # étape d'écriture terminée sans rien écrire : on insiste une fois
+                    self.emettre({"type": "narration", "texte": "✍️ Cette étape demande d'écrire : je passe à l'écriture."})
+                    messages.append({"role": "user", "content": "Cette étape n'est pas faite : rien n'a été écrit. Appelle MAINTENANT "
+                                     "ecrire_fichier ou remplacer_texte (en plusieurs morceaux avec a_la_suite=true si c'est long)."})
+                    continue
+                break
+            self.emettre({"type": "narration", "texte": note})
+            carnet.append(f"Étape {i} ({etape[:90]}) :\n{note.strip()[:8000]}")
+            self.emettre({"type": "carnet", "texte": "\n\n".join(carnet)[-6000:]})
+            if i == len(etapes) and ajoutees < conf.get("chantier_etapes_sup", 2):
+                suite = self.reste_a_faire(carnet)       # plan fini : la mission l'est-elle vraiment ?
+                if suite:
+                    ajoutees += 1
+                    etapes.append(suite)
+                    self.emettre({"type": "narration", "texte": f"➕ Il reste du travail : j'ajoute une étape."})
+        # réponse finale, courte, à partir du carnet
+        self.etat("redactrice", "atelier", "écrit la réponse", "")
+        fin = [{"role": "system", "content": self.systeme()},
+               {"role": "user", "content": f"MISSION : {self.tache}\n\nCARNET DE CHANTIER :\n" + "\n\n".join(c[:1500] for c in carnet)
+                + "\n\nLe chantier est fini. Réponds à l'utilisateur en français, court et clair : ce qui a été fait, les fichiers "
+                  "créés ou modifiés (chemins), et ce qui reste éventuellement. N'invente rien qui ne soit pas dans le carnet."}]
+        self.tour(fin, None)
+        self.terminer()
+
+    def reste_a_faire(self, carnet):
+        """Relecture du carnet à la fin du plan : si la mission n'est pas entièrement faite (ex. seulement 4 posts sur 8
+        écrits), l'IA propose UNE étape de plus. Renvoie le texte de l'étape, ou "" si tout est fait."""
+        q = [{"role": "user", "content":
+              f"MISSION : {self.tache}\n\nCARNET DE CHANTIER :\n" + "\n\n".join(c[-2500:] for c in carnet[-3:])
+              + "\n\nLa MISSION est-elle ENTIÈREMENT faite (tous les éléments demandés, rien de coupé ni d'oublié) ? "
+                "Réponds sur UNE ligne : soit « FINI », soit « RESTE : <la prochaine étape concrète à faire, par ex. Ajouter "
+                "à la suite du fichier X les éléments 5 à 8> »."}]
+        r = self.o["ollama"]("/api/chat", {"model": self.conf["modele"], "messages": q, "stream": False, "think": False,
+                                           "options": {"num_ctx": self.conf["contexte"], "temperature": 0}}, timeout=300)
+        self.jetons["entree"] += r.get("prompt_eval_count", 0)
+        self.jetons["sortie"] += r.get("eval_count", 0)
+        texte = (r.get("message", {}).get("content") or "").strip()
+        m = re.search(r"RESTE\s*:\s*(.+)", texte, re.I)
+        return m.group(1).strip().splitlines()[0][:300] if m else ""
+
+    def lecture_max(self):
+        """Taille d'un morceau de fichier lu, proportionnelle à la mémoire de travail de l'IA (16 000 jetons → ~7 000 caractères ;
+        64 000 → ~29 000) : deux morceaux lus d'affilée ne la font plus déborder."""
+        return max(3000, int(int(self.conf["contexte"]) * 0.45))
+
+    def chantier_actif(self):
+        """EXPÉRIMENTAL, coupé par défaut (pas encore fiable avec une IA de 12 milliards de paramètres).
+        « auto » : chantier découpé seulement quand la mémoire de travail est petite (≤ 32 000 jetons) ; true : toujours."""
+        v = self.conf.get("chantier_decoupe", False)
+        if v == "auto":
+            return int(self.conf["contexte"]) <= 32768
+        return v in (True, "true", "oui", 1)
+
+    def plan_pas_fini(self, messages, contenu):
+        """Le plan validé prévoyait d'écrire ou de modifier un fichier, mais l'agent conclut (ou redemande « je le fais ? »)
+        sans avoir rien écrit. On le relance 2 fois ; ensuite on dit honnêtement ce qui bloque au lieu de tourner en rond."""
+        if not self.plan_valide or self.ecritures or not ECRIT_DANS_PLAN.search(self.plan_valide):
+            return False
+        if self.relances_plan >= 2:
+            self.emettre({"type": "narration", "texte": contenu})
+            self.emettre({"type": "brouillon", "texte":
+                          "Je n'arrive pas à écrire ce fichier : il est sans doute trop gros pour ce que je peux produire d'un coup "
+                          "avec la mémoire de cette IA. Le plus simple : découpe la demande (par exemple une marque ou un mois à la "
+                          "fois, en ajoutant à la suite du même fichier), ou demande un fichier plus court."})
+            return False
+        self.relances_plan += 1
+        self.emettre({"type": "narration", "texte": contenu})
+        self.emettre({"type": "narration", "texte": "✍️ Le plan n'est pas fini : je passe à l'écriture."})
+        self.etat("redactrice", "atelier", "reprend le plan", "écriture")
+        messages.append({"role": "user", "content":
+                         "Le plan validé n'est PAS terminé : aucun fichier n'a encore été écrit. Ne résume pas, ne pose pas de question : "
+                         "appelle MAINTENANT l'outil d'écriture (ecrire_fichier ou remplacer_texte). Si le fichier est long, écris une "
+                         "première partie maintenant puis ajoute la suite avec a_la_suite=true.\nRappel du plan :\n" + self.plan_valide})
+        return True
+
     def outils_du_tour(self, appels):
         self.outils_utilises += len(appels)
         lectures = [a for a in appels if a["function"]["name"] in LECTURE]
@@ -452,7 +649,7 @@ class Agent:
         messages.append({"role": "user", "content": CONSIGNE_PLAN})
         # lecture + connecteurs MCP (chaque appel de connecteur reste soumis à l'accord de l'utilisateur, s'il l'a demandé)
         outils_lecture = [o for o in self.outils if o["function"]["name"] in LECTURE or o["function"]["name"] in self.mcp_index]
-        contenu = ""
+        contenu, voulait_agir = "", False
         for etape in range(self.conf.get("plan_etapes_max", 6)):
             self.prendre_precisions(messages)
             self.etat("capitaine", "bureau", "prépare le plan", f"repérage {etape + 1}")
@@ -465,9 +662,21 @@ class Agent:
                     continue
                 break
             self.emettre({"type": "narration", "texte": contenu})
-            messages += self.outils_du_tour(appels)
+            permis = {o["function"]["name"] for o in outils_lecture}
+            hors_phase = [a for a in appels if a["function"]["name"] not in permis]
+            voulait_agir = voulait_agir or bool(hors_phase)
+            messages += self.outils_du_tour([a for a in appels if a["function"]["name"] in permis])
+            messages += [{"role": "tool", "tool_name": a["function"]["name"], "content":
+                          "PAS ENCORE : on est en phase de préparation, rien ne s'écrit ni ne se lance avant que l'utilisateur ait "
+                          "validé ton PLAN. Mets cette action dans le plan."} for a in hors_phase]
         else:
             messages.append({"role": "user", "content": "Assez exploré : écris maintenant ton PLAN (ligne « PLAN », puis les étapes numérotées)."})
+            contenu, _ = self.tour(messages, None)
+        if not re.match(r"\W*plan\b", contenu.strip(), re.I) and (voulait_agir or DIT_AVOIR_AGI.search(contenu)):
+            # il a voulu écrire (ou prétend l'avoir fait) : il faut un plan, pas une réponse
+            self.emettre({"type": "narration", "texte": contenu})
+            messages.append({"role": "user", "content": "Cette tâche demande d'écrire ou de modifier : rien n'a encore été fait. "
+                                                        "Écris maintenant ton PLAN (ligne « PLAN », puis les étapes numérotées)."})
             contenu, _ = self.tour(messages, None)
         if not re.match(r"\W*plan\b", contenu.strip(), re.I):
             self.terminer()          # pas de plan : c'était une simple question, la réponse est déjà écrite
@@ -485,7 +694,9 @@ class Agent:
             messages.append({"role": "user", "content": "J'ai corrigé ton plan. Suis EXACTEMENT celui-ci :\n" + corrige.strip()
                                                         + "\nExécute-le maintenant, étape par étape, avec les outils."})
         else:
-            messages.append({"role": "user", "content": "Plan validé. Exécute-le maintenant, étape par étape, avec les outils."})
+            messages.append({"role": "user", "content": "Plan validé. Exécute-le maintenant, étape par étape, avec les outils. "
+                                                        "Ne redemande PAS confirmation : l'utilisateur a déjà dit oui."})
+        self.plan_valide = corrige.strip() if corrige and corrige.strip() else plan
         self.etat("capitaine", "bureau", "confie une mission", "plan validé")
         return "go"
 
@@ -501,18 +712,29 @@ class Agent:
     def lancer(self, tache, historique=None):
         conf = self.conf
         self.tache, self.outils_utilises, self.deja_relance = tache, 0, False
+        self.plan_valide, self.ecritures, self.relances_plan, self.fichiers_ecrits = "", 0, 0, set()
         self.emettre({"type": "equipe", "agents": [{"id": k, **v} for k, v in AGENTS.items()], "modele": conf["modele"],
                       "mission": self.mission})
         connecteurs = self.o.get("connecteurs")
         if connecteurs and connecteurs.lire_config()["serveurs"]:
             self.etat("eclaireur", "bureau", "branche les connecteurs", "")
             outils_mcp, self.mcp_index = connecteurs.outils_pour_agent(conf.get("mcp_outils_max", 24))
+            # Les descriptions d'outils prennent beaucoup de mémoire de travail (GitHub seul : ~7 000 jetons). On ne charge
+            # donc que les connecteurs dont la demande (ou la fin de la conversation) parle.
+            texte = " ".join([tache] + [str(m.get("content") or "") for m in (historique or [])[-2:]]).lower()
+            utiles = {serv for serv, _, _ in self.mcp_index.values() if connecteur_utile(serv, texte)}
+            outils_mcp = [o for o in outils_mcp if self.mcp_index[o["function"]["name"]][0] in utiles]
+            self.mcp_index = {k: v for k, v in self.mcp_index.items() if v[0] in utiles}
             self.outils = self.outils + outils_mcp
             if outils_mcp:
                 self.emettre({"type": "narration", "texte": f"🔌 {len(outils_mcp)} outil(s) de connecteurs disponibles."})
-        messages = [{"role": "system", "content": self.systeme()}] + self.historique_utile(historique) + [{"role": "user", "content": tache}]
+        self.message_tache = {"role": "user", "content": tache}
+        messages = [{"role": "system", "content": self.systeme()}] + self.historique_utile(historique) + [self.message_tache]
         if conf.get("plan_avant", True) and self.preparer(messages) == "fini":
             return
+        etapes_plan = [e.strip() for e in re.findall(r"(?m)^\s*\d+\s*[.)-]\s*(.+)$", self.plan_valide or "")]
+        if self.chantier_actif() and len(etapes_plan) >= 2:
+            return self.chantier(etapes_plan)
         for etape in range(conf["max_etapes"]):
             self.prendre_precisions(messages)
             self.etat("capitaine", "bureau", "réfléchit", f"étape {etape + 1}")
@@ -522,6 +744,8 @@ class Agent:
                     self.emettre({"type": "narration", "texte": contenu})
                     continue
                 if self.reponse_non_verifiee(messages):
+                    continue
+                if self.plan_pas_fini(messages, contenu):
                     continue
                 self.terminer()
                 return

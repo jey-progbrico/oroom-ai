@@ -3,6 +3,16 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.7
+
+- Les outils des connecteurs (GitHub, Notion, Mail, Agenda) ne sont chargés que si ta demande en parle. Avant, ceux de GitHub occupaient à eux seuls près de la moitié de la mémoire de travail de l'agent, même pour une tâche sans rapport : l'agent est maintenant bien plus rapide et perd beaucoup moins le fil.
+- Mode équipe : l'agent ne tourne plus en rond à te redemander « je le fais ? ». Quand le plan validé prévoit d'écrire un fichier, il passe à l'écriture ; s'il n'y arrive vraiment pas (fichier trop gros pour l'IA), il te le dit franchement.
+- Rien n'est écrit ni lancé avant que tu aies validé le plan, même si l'IA essaie.
+- Les longs fichiers sont lus par morceaux (avant, l'agent ne voyait que le début).
+- Un long fichier peut s'écrire en plusieurs fois : demande par exemple « ajoute à la suite les éléments 4 à 6 ». Pendant une même tâche, l'agent ne peut plus écraser par erreur ce qu'il vient d'écrire.
+- L'agent garde ses consignes même quand sa mémoire de travail se remplit, et a pour consigne de recopier un texte seulement s'il l'a sous les yeux (une petite IA peut encore reformuler : vérifie les longs fichiers qu'il produit).
+- Les réglages s'adaptent à la mémoire de l'IA : une IA plus puissante lit de plus gros morceaux d'un coup.
+
 ## 2026.11.6
 
 - Mode équipe : l'agent attend ta validation aussi longtemps qu'il faut. Tu peux faire autre chose et revenir valider le plan plus tard : il n'est plus annulé tout seul au bout de 15 minutes.

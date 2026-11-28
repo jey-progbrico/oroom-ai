@@ -12,5 +12,9 @@
   "lecture_max_caracteres": 12000,
   "attente_validation_min": 15,
   "attente_validation_h": 12,
+  "chantier_decoupe": false,
+  "chantier_tours_par_etape": 10,
+  "chantier_etapes_sup": 2,
+  "_chantier": "EXPÉRIMENTAL. chantier_decoupe (false = coupé, auto = seulement si contexte ≤ 32768, true = toujours, false = jamais) : le plan validé est fait étape par étape, chacune avec une mémoire de travail propre + un carnet de chantier (notes des étapes précédentes). Évite que l'IA déborde et perde le fil sur les grosses tâches. chantier_tours_par_etape = nombre d'appels d'outils maximum par étape.",
   "_attente": "attente_validation_h : combien d'heures l'agent attend ta réponse à un plan ou une demande d'accord avant d'abandonner (il s'arrête aussi si tu fermes Oroom ou cliques sur Arrêter). attente_validation_min n'est plus utilisé."
 }

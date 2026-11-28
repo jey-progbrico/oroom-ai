@@ -611,7 +611,7 @@ async function envoyerEquipe(texte, conv) {
   const ajouterEtape = (html) => { etapes.hidden = false; etapes.querySelector("div").insertAdjacentHTML("beforeend", html); };
   etat.enCours = new AbortController();
   majBoutonEnvoyer();
-  let brouillon = "", noms = {}, modifs = 0, plan = null;
+  let brouillon = "", noms = {}, modifs = 0, plan = null, carnet = "";
   const faits = [];   // ce que l'agent a regardé ou fait : gardé dans la conversation pour qu'il ne perde pas le fil
   // Le plan et les étapes des tâches précédentes repartent avec l'historique (champ « contexte », non affiché).
   const historique = conv.messages.slice(0, -1).map(({ role, content, contexte }) =>
@@ -631,6 +631,7 @@ async function envoyerEquipe(texte, conv) {
         if (!l.trim()) continue;
         const ev = JSON.parse(l);
         if (ev.type === "equipe") { Scene.agents(ev.agents); ev.agents.forEach((a) => (noms[a.id] = a.nom)); Scene.journal(`🧠 IA de l'agent : ${ev.modele}`); etat.mission = ev.mission || null; }
+        else if (ev.type === "carnet") { carnet = ev.texte; }
         else if (ev.type === "precision_lue") {
           ev.textes.forEach((t) => ajouterEtape(`<p>➕ <b>Ta précision est prise en compte</b> : ${echapper(t)}</p>`));
           Scene.journal("➕ lit ta précision", "capitaine");
@@ -692,7 +693,7 @@ async function envoyerEquipe(texte, conv) {
   if (brouillon.trim()) boutonEnregistrer(b, brouillon);
   const contexte = [
     plan ? `[Plan que j'ai proposé (${plan.lance ? "validé et lancé" : "pas encore lancé"}) :\n${plan.texte}]` : "",
-    faits.length ? `[Ce que j'ai regardé ou fait :\n${faits.join("\n")}]` : "",
+    carnet ? `[Mon carnet de chantier :\n${carnet.slice(-3000)}]` : faits.length ? `[Ce que j'ai regardé ou fait :\n${faits.join("\n")}]` : "",
   ].filter(Boolean).join("\n");
   conv.messages.push({ role: "assistant", content: brouillon, contexte, ia_nom: "👥 L'équipe", raison: "agent", auto: false });
   sauver();
