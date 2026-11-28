@@ -245,11 +245,32 @@ function general(zone) {
     ${ligneReglage("Ton prénom", "", `<input class="champ" id="r-prenom" value="${echapper(p.prenom)}" maxlength="30">`)}
     ${ligneReglage("Envoyer un message avec", "Avec « Ctrl + Entrée », la touche Entrée seule va à la ligne.",
                    segments("entree", [["entree", "Entrée"], ["ctrl", "Ctrl + Entrée"]], p.entree))}
+    <h3>Ce que les IA savent de toi</h3>
+    ${ligneReglage("Questionnaire", "Ton activité, tes usages, comment te répondre… Tes réponses remplissent la mémoire que les IA lisent à chaque question. Tu peux le compléter ou le modifier quand tu veux : le reste de la mémoire est gardé.",
+                   `<button class="bouton-secondaire" id="r-questionnaire">Répondre / modifier</button>`)}
+    ${ligneReglage("Mémoire", "Tout ce que les IA savent de toi : tes réponses, ce que tu as écrit, et ce qu'elles ont appris toutes seules.",
+                   `<button class="bouton-secondaire" id="r-memoire">Ouvrir la mémoire</button>`)}
     <h3>Derniers changements de réglages</h3>
     <div id="r-historique"><p class="aide-reglage">Chargement…</p></div>`;
+  zone.querySelector("#r-questionnaire").onclick = () => questionnaireReglages(zone);
+  zone.querySelector("#r-memoire").onclick = () => { document.querySelector(".voile-reglages")?.remove(); $("#bouton-memoire").click(); };
   zone.querySelector("#r-prenom").onchange = (e) => { changerPref("prenom", e.target.value.trim()); posterJson("/api/profil", { prenom: e.target.value.trim() }).catch(() => {}); };
   afficherHistorique(zone);
   brancherSegments(zone, (nom, v) => changerPref(nom, v));
+}
+
+async function questionnaireReglages(zone) {
+  zone.innerHTML = `<h2>Ce que les IA savent de toi</h2>
+    <p class="aide-reglage">Tout est facultatif. Tes réponses remplacent seulement celles du questionnaire dans la mémoire : ce que tu y as écrit toi-même et ce que les IA ont appris restent.</p>
+    <div id="q-zone"></div>
+    <div class="pied-assistant"><button class="bouton-secondaire" id="q-annuler">Annuler</button><button class="bouton-principal" id="q-ok">Enregistrer</button></div>`;
+  const lire = await formulaireQuestionnaire(zone.querySelector("#q-zone"));
+  zone.querySelector("#q-annuler").onclick = () => general(zone);
+  zone.querySelector("#q-ok").onclick = async (e) => {
+    e.target.disabled = true;
+    try { await enregistrerQuestionnaire(lire()); toast("Mémoire mise à jour"); general(zone); }
+    catch (err) { toast(err.message); e.target.disabled = false; }
+  };
 }
 
 // ---------------------------------------------------------------- Confidentialité (tout ce qui passe par Internet)
@@ -1105,6 +1126,36 @@ function apropos(zone) {
 $("#bouton-reglages").onclick = () => ouvrirReglages();
 
 
+// ================================================================== questionnaire (« Ce que les IA savent de toi »)
+// Le même à la 1re ouverture et dans Paramètres › Général ; pré-rempli avec les dernières réponses.
+const USAGES_Q = ["Écrire (mails, posts, courriers)", "Résumer des documents", "Apprendre, réviser", "Chercher des infos",
+                  "Organiser mon travail", "Coder", "Créer (idées, histoires)", "Traduire"];
+async function formulaireQuestionnaire(zone, defaut = {}) {
+  let v = {};
+  try { v = await (await fetch("/api/questionnaire")).json(); } catch { /* première fois */ }
+  v = { adresse: "tu", longueur: "court", niveau: "moyen", usages: [], ...defaut, ...v };
+  if (!v.prenom) v.prenom = defaut.prenom || prefs().prenom || "";
+  zone.innerHTML = `
+    <label class="champ-assistant">Ton prénom<input class="champ" id="q-prenom" maxlength="30" value="${echapper(v.prenom || "")}"></label>
+    <label class="champ-assistant">Ce que tu fais (métier, activité, études…)<input class="champ" id="q-activite" maxlength="200" value="${echapper(v.activite || "")}" placeholder="ex. artisan menuisier, étudiante en droit, retraité passionné de jardinage"></label>
+    <div class="champ-assistant">Tu veux surtout utiliser Oroom AI pour…
+      <div class="exemples-mcp" id="q-usages">${USAGES_Q.map((u) => `<button type="button" class="puce ${(v.usages || []).includes(u) ? "actif" : ""}" data-u="${echapper(u)}">${echapper(u)}</button>`).join("")}</div></div>
+    <div class="champ-assistant">Les IA te parlent…${segments("adresse", [["tu", "En te tutoyant"], ["vous", "En te vouvoyant"]], v.adresse)}</div>
+    <div class="champ-assistant">Tes réponses, plutôt…${segments("longueur", [["court", "Courtes"], ["detaille", "Détaillées"]], v.longueur)}</div>
+    <div class="champ-assistant">Avec l'informatique, tu es…${segments("niveau", [["debutant", "Débutant"], ["moyen", "À l'aise"], ["avance", "Expert"]], v.niveau)}</div>
+    <label class="champ-assistant">Autre chose que les IA doivent savoir ? (une info par ligne)<textarea class="champ" id="q-libre" rows="3" placeholder="ex. j'habite à Lyon&#10;j'ai deux enfants&#10;je prépare l'ouverture de ma boutique en ligne">${echapper(v.libre || "")}</textarea></label>`;
+  zone.querySelector("#q-prenom").focus();
+  const choix = { adresse: v.adresse, longueur: v.longueur, niveau: v.niveau };
+  brancherSegments(zone, (nom, x) => (choix[nom] = x));
+  zone.querySelectorAll("#q-usages .puce").forEach((b) => (b.onclick = () => b.classList.toggle("actif")));
+  return () => ({ prenom: zone.querySelector("#q-prenom").value.trim(), activite: zone.querySelector("#q-activite").value,
+    libre: zone.querySelector("#q-libre").value, usages: [...zone.querySelectorAll("#q-usages .puce.actif")].map((b) => b.dataset.u), ...choix });
+}
+async function enregistrerQuestionnaire(r) {
+  if (r.prenom) { changerPref("prenom", r.prenom); await posterJson("/api/profil", { prenom: r.prenom }).catch(() => {}); }
+  return posterJson("/api/memoire_depart", r);
+}
+
 // ================================================================== première ouverture (assistant)
 // S'ouvre tout seul tant que la première configuration n'est pas faite ; relançable par Aide › Première configuration.
 async function ouvrirAssistant(etape = 1) {
@@ -1125,32 +1176,14 @@ async function ouvrirAssistant(etape = 1) {
     voile.querySelectorAll(".etapes-assistant span").forEach((x) => x.classList.toggle("actif", Number(x.dataset.e) === n));
     ({ 1: etapeToi, 2: etapeIA, 3: etapeDossiers, 4: etapePret })[n]();
   };
-  function etapeToi() {
-    const USAGES = ["Écrire (mails, posts, courriers)", "Résumer des documents", "Apprendre, réviser", "Chercher des infos", "Organiser mon travail", "Coder", "Créer (idées, histoires)", "Traduire"];
+  async function etapeToi() {
     corps.innerHTML = `<h2>Bienvenue dans Oroom AI</h2>
-      <p class="aide-reglage">Des IA qui tournent sur ton ordinateur : gratuites, illimitées, et tes fichiers ne partent pas sur Internet. Quelques questions pour que les IA te connaissent dès le départ (tout est facultatif, et modifiable ensuite dans la mémoire 🧠).</p>
-      <label class="champ-assistant">Ton prénom<input class="champ" id="a-prenom" maxlength="30" value="${echapper(profilServeur.prenom || prefs().prenom || "")}"></label>
-      <label class="champ-assistant">Ce que tu fais (métier, activité, études…)<input class="champ" id="a-activite" maxlength="200" placeholder="ex. artisan menuisier, étudiante en droit, retraité passionné de jardinage"></label>
-      <div class="champ-assistant">Tu veux surtout utiliser Oroom AI pour…
-        <div class="exemples-mcp" id="a-usages">${USAGES.map((u) => `<button type="button" class="puce" data-u="${echapper(u)}">${echapper(u)}</button>`).join("")}</div></div>
-      <div class="champ-assistant">Les IA te parlent…${segments("adresse", [["tu", "En te tutoyant"], ["vous", "En te vouvoyant"]], "tu")}</div>
-      <div class="champ-assistant">Tes réponses, plutôt…${segments("longueur", [["court", "Courtes"], ["detaille", "Détaillées"]], "court")}</div>
-      <div class="champ-assistant">Avec l'informatique, tu es…${segments("niveau", [["debutant", "Débutant"], ["moyen", "À l'aise"], ["avance", "Expert"]], "moyen")}</div>
-      <label class="champ-assistant">Autre chose que les IA doivent savoir ? (une info par ligne)<textarea class="champ" id="a-libre" rows="3" placeholder="ex. j'habite à Lyon&#10;j'ai deux enfants&#10;je prépare l'ouverture de ma boutique en ligne"></textarea></label>
+      <p class="aide-reglage">Des IA qui tournent sur ton ordinateur : gratuites, illimitées, et tes fichiers ne partent pas sur Internet. Quelques questions pour que les IA te connaissent dès le départ (tout est facultatif, et modifiable ensuite dans Paramètres › Général).</p>
+      <div id="q-zone"></div>
       <div class="pied-assistant"><button class="bouton-secondaire" id="a-passer">Passer</button><button class="bouton-principal" id="a-suite">Continuer</button></div>`;
-    corps.querySelector("#a-prenom").focus();
-    const choix = { adresse: "tu", longueur: "court", niveau: "moyen" };
-    brancherSegments(corps, (nom, v) => (choix[nom] = v));
-    corps.querySelectorAll("#a-usages .puce").forEach((b) => (b.onclick = () => b.classList.toggle("actif")));
+    const lire = await formulaireQuestionnaire(corps.querySelector("#q-zone"), { prenom: profilServeur.prenom || prefs().prenom || "" });
     corps.querySelector("#a-passer").onclick = fini;
-    corps.querySelector("#a-suite").onclick = async () => {
-      const prenom = corps.querySelector("#a-prenom").value.trim();
-      changerPref("prenom", prenom);
-      await posterJson("/api/profil", { prenom }).catch(() => {});
-      await posterJson("/api/memoire_depart", { prenom, activite: corps.querySelector("#a-activite").value, libre: corps.querySelector("#a-libre").value,
-        usages: [...corps.querySelectorAll("#a-usages .puce.actif")].map((b) => b.dataset.u), ...choix }).catch(() => {});
-      aller(2);
-    };
+    corps.querySelector("#a-suite").onclick = async () => { await enregistrerQuestionnaire(lire()).catch(() => {}); aller(2); };
   }
   const etapeIA = () => vueConseil(corps, { retour: () => aller(1), suite: () => aller(3) });
   async function etapeDossiers() {

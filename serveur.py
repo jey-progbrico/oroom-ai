@@ -797,13 +797,15 @@ def profil():
     return {"prenom": p.get("prenom", ""), "configure": bool(p.get("configure"))}
 
 
-def memoire_depart(d):
-    """Réponses du questionnaire de la 1re ouverture → sections « Qui je suis » et « Comment me répondre » de la mémoire.
-    Ne remplace que les sections encore vides : une mémoire déjà écrite n'est jamais écrasée."""
-    f = fichier_memoire()
-    if not f:
-        raise PermissionError("mémoire introuvable")
-    texte = (lire_texte(f) if f.is_file() else MEMOIRE_VIERGE).replace("\r\n", "\n")   # fichier écrit par Windows (CRLF)
+QUESTIONNAIRE = RACINE / "config" / "questionnaire.json"   # dernières réponses (pour pré-remplir le formulaire ; hors Git)
+DEBUT_Q, FIN_Q = "<!-- début du questionnaire (Paramètres › Général) -->", "<!-- fin du questionnaire -->"
+# Lignes écrites par le questionnaire avant l'arrivée des repères (version 2026.11.3) : remplacées, jamais doublées.
+ANCIENNES_LIGNES = ("- je m'appelle ", "- mon activité :", "- j'utilise oroom ai surtout pour", "- tutoie-moi.", "- vouvoie-moi.",
+                    "- réponses courtes", "- réponses détaillées", "- je débute :", "- je suis à l'aise avec l'informatique",
+                    "- français simple et direct.")
+
+
+def lignes_questionnaire(d):
     net = lambda v, n=300: re.sub(r"\s+", " ", str(v or "")).strip()[:n]
     qui = []
     if net(d.get("prenom")):
@@ -814,26 +816,59 @@ def memoire_depart(d):
     if usages:
         qui.append("- J'utilise Oroom AI surtout pour : " + ", ".join(usages) + ".")
     qui += [f"- {net(l)}" for l in str(d.get("libre") or "").splitlines() if net(l)][:15]
-    reponse = ["- Français simple et direct."]
-    reponse.append({"tu": "- Tutoie-moi.", "vous": "- Vouvoie-moi."}.get(d.get("adresse"), ""))
-    reponse.append({"court": "- Réponses courtes : l'essentiel d'abord.", "detaille": "- Réponses détaillées, avec des explications et des exemples."}.get(d.get("longueur"), ""))
-    if d.get("niveau") == "debutant":
-        reponse.append("- Je débute : explique sans jargon.")
-    elif d.get("niveau") == "avance":
-        reponse.append("- Je suis à l'aise avec l'informatique : pas besoin de tout détailler.")
-    reponse = [r for r in reponse if r]
-    change = False
-    if qui and "## Qui je suis\n-\n" in texte:
-        texte = texte.replace("## Qui je suis\n-\n", "## Qui je suis\n" + "\n".join(qui) + "\n", 1)
-        change = True
-    if "## Comment me répondre\n- Français simple et direct.\n" in texte:
-        texte = texte.replace("## Comment me répondre\n- Français simple et direct.\n", "## Comment me répondre\n" + "\n".join(reponse) + "\n", 1)
-        change = True
-    if change:
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(texte, encoding="utf-8")
-        os.replace(tmp, f)
-    return {"ok": True, "rempli": change}
+    reponse = ["- Français simple et direct.",
+               {"tu": "- Tutoie-moi.", "vous": "- Vouvoie-moi."}.get(d.get("adresse"), ""),
+               {"court": "- Réponses courtes : l'essentiel d'abord.",
+                "detaille": "- Réponses détaillées, avec des explications et des exemples."}.get(d.get("longueur"), ""),
+               {"debutant": "- Je débute : explique sans jargon.",
+                "avance": "- Je suis à l'aise avec l'informatique : pas besoin de tout détailler."}.get(d.get("niveau"), "")]
+    return qui, [r for r in reponse if r]
+
+
+def remplacer_section(texte, titre, lignes):
+    """Dans la section `titre`, remplace le bloc du questionnaire (entre les repères) ; tout le reste est gardé."""
+    L = texte.split("\n")
+    if titre not in L:
+        i = L.index(TITRE_AUTO) if TITRE_AUTO in L else len(L)
+        L[i:i] = [titre, ""]
+    i = L.index(titre)
+    j = next((k for k in range(i + 1, len(L)) if L[k].startswith("## ")), len(L))
+    corps, garde, dans_bloc = L[i + 1:j], [], False
+    for l in corps:
+        if l.strip() == DEBUT_Q:
+            dans_bloc = True
+        elif l.strip() == FIN_Q:
+            dans_bloc = False
+        elif not dans_bloc and l.strip() not in ("-", "") and not l.strip().lower().startswith(ANCIENNES_LIGNES):
+            garde.append(l)
+    bloc = [DEBUT_Q, *lignes, FIN_Q] if lignes else []
+    L[i + 1:j] = bloc + garde + [""]
+    return "\n".join(L)
+
+
+def appliquer_questionnaire(d):
+    """Réponses du questionnaire (1re ouverture ou Paramètres) → sections « Qui je suis » et « Comment me répondre ».
+    Seul le bloc du questionnaire est réécrit : ce que l'utilisateur a écrit lui-même et ce que l'IA a appris restent."""
+    f = fichier_memoire()
+    if not f:
+        raise PermissionError("mémoire introuvable (Paramètres › Dossiers)")
+    texte = (lire_texte(f) if f.is_file() else MEMOIRE_VIERGE).replace("\r\n", "\n")   # fichier écrit par Windows (CRLF)
+    reponses = {k: d.get(k) for k in ("prenom", "activite", "usages", "adresse", "longueur", "niveau", "libre")}
+    qui, reponse = lignes_questionnaire(reponses)
+    texte = remplacer_section(texte, "## Qui je suis", qui)
+    texte = remplacer_section(texte, "## Comment me répondre", reponse)
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(texte, encoding="utf-8")
+    os.replace(tmp, f)
+    QUESTIONNAIRE.write_text(json.dumps(reponses, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, "rempli": True}
+
+
+def questionnaire():
+    try:
+        return json.loads(QUESTIONNAIRE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def changer_profil(demande):
@@ -1440,6 +1475,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self.envoyer_json(dossiers_etat())
         if chemin == "/api/profil":
             return self.envoyer_json(profil())
+        if chemin == "/api/questionnaire":   # dernières réponses, pour pré-remplir le formulaire
+            return self.envoyer_json(questionnaire())
         if chemin == "/api/atelier":
             # + le nombre réellement utilisé depuis le démarrage (calculé par le lanceur ; 0 = inconnu)
             return self.envoyer_json({**reglage_atelier(), "ia_en_parallele_actuel": int(os.environ.get("OROOM_PARALLELE") or 0)})
@@ -1632,7 +1669,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if self.path == "/api/profil":
                     return self.envoyer_json(changer_profil(demande))
                 if self.path == "/api/memoire_depart":
-                    return self.envoyer_json(memoire_depart(demande))
+                    return self.envoyer_json(appliquer_questionnaire(demande))
                 if self.path == "/api/dossier_ia":
                     return self.envoyer_json(changer_dossier_ia(demande))
                 if self.path == "/api/dossier_ia":

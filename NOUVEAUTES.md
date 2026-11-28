@@ -3,6 +3,11 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.5
+
+- Nouveau dans Paramètres › Général : « Ce que les IA savent de toi ». Tu peux remplir, compléter ou modifier le questionnaire à tout moment (activité, usages, tutoiement, longueur des réponses, niveau…), avec tes réponses précédentes déjà remplies.
+- Tes réponses remplacent seulement celles du questionnaire dans la mémoire : ce que tu y as écrit toi-même et ce que les IA ont appris restent.
+
 ## 2026.11.4
 
 - L'installation te laisse choisir où installer Oroom AI (par exemple sur le disque E:) ; le moteur Ollama s'installe alors à côté.

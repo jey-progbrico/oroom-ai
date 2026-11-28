@@ -6,6 +6,8 @@ versions/
 config/mcp.json
 config/profil.json
 config/historique.json
+config/questionnaire.json
+config/installation.json
 config/atelier.json
 # Réglages de l'utilisateur (créés depuis config/defaut à la première ouverture)
 config/agent.json
