@@ -3,6 +3,12 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.6
+
+- Mode équipe : l'agent attend ta validation aussi longtemps qu'il faut. Tu peux faire autre chose et revenir valider le plan plus tard : il n'est plus annulé tout seul au bout de 15 minutes.
+- L'agent ne perd plus le fil : le plan qu'il a proposé et ce qu'il a déjà regardé restent dans la conversation. Si tu as annulé un plan, écris simplement « vas-y » pour le relancer.
+- L'agent relit maintenant une bien plus grande partie de la conversation (avant : seulement les 6 derniers messages).
+
 ## 2026.11.5
 
 - Nouveau dans Paramètres › Général : « Ce que les IA savent de toi ». Tu peux remplir, compléter ou modifier le questionnaire à tout moment (activité, usages, tutoiement, longueur des réponses, niveau…), avec tes réponses précédentes déjà remplies.

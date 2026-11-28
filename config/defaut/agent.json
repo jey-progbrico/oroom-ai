@@ -10,5 +10,7 @@
   "outils_paralleles": 3,
   "commande_delai_max_s": 120,
   "lecture_max_caracteres": 12000,
-  "attente_validation_min": 15
+  "attente_validation_min": 15,
+  "attente_validation_h": 12,
+  "_attente": "attente_validation_h : combien d'heures l'agent attend ta réponse à un plan ou une demande d'accord avant d'abandonner (il s'arrête aussi si tu fermes Oroom ou cliques sur Arrêter). attente_validation_min n'est plus utilisé."
 }

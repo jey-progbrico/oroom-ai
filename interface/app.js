@@ -611,8 +611,11 @@ async function envoyerEquipe(texte, conv) {
   const ajouterEtape = (html) => { etapes.hidden = false; etapes.querySelector("div").insertAdjacentHTML("beforeend", html); };
   etat.enCours = new AbortController();
   majBoutonEnvoyer();
-  let brouillon = "", noms = {}, modifs = 0;
-  const historique = conv.messages.slice(0, -1).map(({ role, content }) => ({ role, content }));
+  let brouillon = "", noms = {}, modifs = 0, plan = null;
+  const faits = [];   // ce que l'agent a regardé ou fait : gardé dans la conversation pour qu'il ne perde pas le fil
+  // Le plan et les étapes des tâches précédentes repartent avec l'historique (champ « contexte », non affiché).
+  const historique = conv.messages.slice(0, -1).map(({ role, content, contexte }) =>
+    ({ role, content: contexte ? `${content || ""}\n\n${contexte}`.trim() : content }));
   try {
     const r = await fetch("/api/equipe", { method: "POST", headers: { "Content-Type": "application/json" },
                                            body: JSON.stringify({ tache: texte, historique }), signal: etat.enCours.signal });
@@ -649,12 +652,14 @@ async function envoyerEquipe(texte, conv) {
           b.reponse.innerHTML = "";
         } else if (ev.type === "outil") {
           ajouterEtape(`<p><b>${echapper(noms[ev.agent] || ev.agent)}</b> · ${echapper(ev.outil.replace(/_/g, " "))} <i>${echapper(ev.detail)}</i><br><span class="doux">→ ${echapper(ev.resultat.slice(0, 160))}</span></p>`);
+          if (faits.length < 15) faits.push(`- ${ev.outil.replace(/_/g, " ")} ${String(ev.detail || "").slice(0, 120)}`);
         } else if (ev.type === "validation" && ev.action === "plan") {
           brouillon = "";                       // le plan s'est écrit dans la réponse : il passe dans la fenêtre
           b.reponse.innerHTML = "";
           b.etiquette.innerHTML = `<span class="ia">👥 L'équipe</span><span class="raison">· attend que tu valides le plan</span>`;
           Scene.journal("📋 propose un plan, attend ta validation", "capitaine");
           const ok = await demanderValidation(ev);
+          plan = { texte: ev.plan, lance: ok };
           ajouterEtape(`<p>📋 <b>Plan ${ok ? "lancé" : "annulé"}</b></p><pre class="plan-retenu">${echapper(ev.plan)}</pre>`);
         } else if (ev.type === "validation") {
           const quoi = ev.action === "commande" ? ev.commande : ev.action === "mcp" ? `${ev.serveur} · ${ev.outil}` : ev.action === "outil" ? ev.outil : ev.nom;
@@ -685,7 +690,11 @@ async function envoyerEquipe(texte, conv) {
   etat.validationEnCours = null;
   if (Scene.active()) Scene.terminer();
   if (brouillon.trim()) boutonEnregistrer(b, brouillon);
-  conv.messages.push({ role: "assistant", content: brouillon, ia_nom: "👥 L'équipe", raison: "agent", auto: false });
+  const contexte = [
+    plan ? `[Plan que j'ai proposé (${plan.lance ? "validé et lancé" : "pas encore lancé"}) :\n${plan.texte}]` : "",
+    faits.length ? `[Ce que j'ai regardé ou fait :\n${faits.join("\n")}]` : "",
+  ].filter(Boolean).join("\n");
+  conv.messages.push({ role: "assistant", content: brouillon, contexte, ia_nom: "👥 L'équipe", raison: "agent", auto: false });
   sauver();
   etat.enCours = null;
   etat.mission = null;

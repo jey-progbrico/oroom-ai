@@ -42,7 +42,9 @@ CONSIGNE_PLAN = (
     "2. Sinon : explore juste ce qu'il faut pour savoir QUELS fichiers sont concernés (chemins exacts), puis réponds avec un plan, "
     "dans ce format exact :\n"
     "PLAN\n1. … (action concrète, avec le chemin complet du fichier ou la commande)\n2. …\n"
-    "3 à 7 étapes maximum, une ligne chacune, en français simple. Rien d'autre après le plan.")
+    "3 à 7 étapes maximum, une ligne chacune, en français simple. Rien d'autre après le plan.\n"
+    "3. Si la conversation contient déjà un PLAN proposé et que l'utilisateur te demande maintenant de le lancer "
+    "(« vas-y », « ok », « lance-le »…) : reprends CE plan tel quel (ligne PLAN puis ses étapes), sans tout réexplorer.")
 # La tâche parle du contenu du PC (dossier, fichier, document, chemin, nom avec extension…) : l'agent doit ouvrir avant de répondre.
 PARLE_DU_PC = re.compile(r"\b(dossiers?|fichiers?|r[ée]pertoires?|documents?|brouillons?|second cerveau|disque|bureau|t[ée]l[ée]chargements|"
                          r"mes (notes|projets|photos)|ce qu'il y a dans|contenu de)\b|[a-z]:\\|\.\w{2,4}\b", re.I)
@@ -143,6 +145,39 @@ class Agent:
         with self.verrou:
             self._emettre(ev)
 
+    def attendre_reponse(self, ident, evenement):
+        """Attend ta réponse (plan, fichier, commande) sans limite courte : tu peux faire autre chose et revenir.
+        Un petit signe de vie part toutes les 30 s ; si la fenêtre est fermée ou « Arrêter » cliqué, il échoue et la
+        mission s'arrête proprement. Garde-fou : abandon après `attente_validation_h` heures (12 par défaut)."""
+        try:
+            fin = time.time() + float(self.conf.get("attente_validation_h", 12)) * 3600
+            while not evenement.wait(30):
+                if time.time() > fin:
+                    break
+                self.emettre({"type": "attente", "id": ident})
+        finally:
+            v = VALIDATIONS.pop(ident, {})   # retiré même si la fenêtre a été fermée (l'erreur remonte alors)
+        return v
+
+    def historique_utile(self, historique):
+        """La conversation jusqu'ici, des messages les plus récents aux plus anciens, tant qu'elle tient dans environ
+        un tiers de la mémoire de travail de l'IA (avant : seulement les 6 derniers messages)."""
+        budget = int(self.conf.get("contexte", 16384))      # ≈ 1 caractère par jeton ici, soit ~⅓ de la fenêtre
+        garde, total = [], 0
+        for m in reversed(historique or []):
+            texte = str(m.get("content") or "")
+            if len(texte) > 4000:                             # message très long : début et fin
+                texte = texte[:2500] + "\n[…]\n" + texte[-1200:]
+            if garde and total + len(texte) > budget:
+                break
+            garde.append({"role": m["role"], "content": texte})
+            total += len(texte)
+            if len(garde) >= 30:
+                break
+        while garde and garde[-1]["role"] != "user":          # commencer par une question de l'utilisateur
+            garde.pop()
+        return list(reversed(garde))
+
     def etat(self, agent, lieu, action, detail=""):
         self.emettre({"type": "etat", "agent": agent, "lieu": lieu, "action": action, "detail": str(detail)[:160]})
 
@@ -224,8 +259,7 @@ class Agent:
         evenement = threading.Event()
         VALIDATIONS[ident] = {"evenement": evenement, "accepte": False}
         self.emettre({"type": "validation", "id": ident, **demande})
-        evenement.wait(timeout=self.conf["attente_validation_min"] * 60)
-        accepte = VALIDATIONS.pop(ident, {}).get("accepte", False)
+        accepte = self.attendre_reponse(ident, evenement).get("accepte", False)
         self.emettre({"type": "validation_fin", "id": ident, "accepte": accepte})
         return accepte
 
@@ -443,7 +477,8 @@ class Agent:
         accepte, corrige = self.valider_plan(plan)
         if not accepte:
             self.etat("capitaine", "bureau", "a terminé", "plan refusé")
-            self.emettre({"type": "brouillon", "texte": "D'accord, je ne fais rien. Reformule la tâche si tu veux un autre plan."})
+            self.emettre({"type": "brouillon", "texte": "D'accord, je ne fais rien pour l'instant. Le plan reste dans la conversation : "
+                                                        "écris « vas-y » pour le lancer plus tard, ou dis-moi ce qu'il faut changer."})
             self.emettre({"type": "final"})
             return "fini"
         if corrige and corrige.strip() != plan:
@@ -459,8 +494,7 @@ class Agent:
         evenement = threading.Event()
         VALIDATIONS[ident] = {"evenement": evenement, "accepte": False}
         self.emettre({"type": "validation", "id": ident, "action": "plan", "plan": plan})
-        evenement.wait(timeout=self.conf["attente_validation_min"] * 60)
-        v = VALIDATIONS.pop(ident, {})
+        v = self.attendre_reponse(ident, evenement)
         self.emettre({"type": "validation_fin", "id": ident, "accepte": v.get("accepte", False)})
         return v.get("accepte", False), v.get("texte")
 
@@ -476,7 +510,7 @@ class Agent:
             self.outils = self.outils + outils_mcp
             if outils_mcp:
                 self.emettre({"type": "narration", "texte": f"🔌 {len(outils_mcp)} outil(s) de connecteurs disponibles."})
-        messages = [{"role": "system", "content": self.systeme()}] + (historique or [])[-6:] + [{"role": "user", "content": tache}]
+        messages = [{"role": "system", "content": self.systeme()}] + self.historique_utile(historique) + [{"role": "user", "content": tache}]
         if conf.get("plan_avant", True) and self.preparer(messages) == "fini":
             return
         for etape in range(conf["max_etapes"]):
