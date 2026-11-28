@@ -3,6 +3,11 @@
 Chaque version a sa section `## <version>`. Le texte de la section est affiché dans Oroom (« Quoi de neuf ? ») et sur la
 page de la version GitHub. Écrire pour l'utilisateur : ce qui change pour lui, en phrases simples.
 
+## 2026.11.8
+
+- Nouveau en mode équipe : la recopie fidèle, élément par élément. Quand tu demandes un fichier qui reprend plusieurs éléments d'autres fichiers (par exemple un calendrier avec tous les posts d'un kit), Oroom fait l'inventaire, recopie chaque élément séparément avec son texte sous les yeux de l'IA, vérifie que c'est bien du mot pour mot, puis assemble le fichier. Même une petite IA va jusqu'au bout sans résumer ni inventer ; un élément douteux est signalé « à vérifier ».
+- L'agent choisit cette méthode tout seul quand il le faut.
+
 ## 2026.11.7
 
 - Les outils des connecteurs (GitHub, Notion, Mail, Agenda) ne sont chargés que si ta demande en parle. Avant, ceux de GitHub occupaient à eux seuls près de la moitié de la mémoire de travail de l'agent, même pour une tâche sans rapport : l'agent est maintenant bien plus rapide et perd beaucoup moins le fil.

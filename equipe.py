@@ -43,8 +43,9 @@ CONSIGNE_PLAN = (
     "dans ce format exact :\n"
     "PLAN\n1. … (action concrète, avec le chemin complet du fichier ou la commande)\n2. …\n"
     "3 à 7 étapes maximum, une ligne chacune, en français simple. Rien d'autre après le plan.\n"
-    "Long fichier à produire (beaucoup d'éléments : posts, lignes, sections…) : découpe l'ÉCRITURE en plusieurs étapes de "
-    "3 ou 4 éléments chacune (ex. « Écrire le début du fichier et les éléments 1 à 3 », puis « Ajouter à la suite les éléments 4 à 6 »…).\n"
+    "Fichier qui reprend plusieurs éléments d'autres fichiers (posts, fiches, lignes…) : UNE étape « Créer <fichier> avec "
+    "recopier_elements à partir de <source(s)> » suffit, l'outil s'occupe de tout recopier fidèlement.\n"
+    "Le plan ne contient JAMAIS le contenu des fichiers à écrire : seulement les actions.\n"
     "3. Si la conversation contient déjà un PLAN proposé et que l'utilisateur te demande maintenant de le lancer "
     "(« vas-y », « ok », « lance-le »…) : reprends CE plan tel quel (ligne PLAN puis ses étapes), sans tout réexplorer.")
 # La tâche parle du contenu du PC (dossier, fichier, document, chemin, nom avec extension…) : l'agent doit ouvrir avant de répondre.
@@ -104,12 +105,22 @@ OUTILS = [
           {"chemin": CHEMIN, "contenu": {"type": "string"},
            "a_la_suite": {"type": "boolean", "description": "true = ajoute 'contenu' à la fin du fichier existant au lieu de le remplacer"}},
           ["chemin", "contenu"]),
+    outil("recopier_elements", "Crée un fichier qui reprend une LISTE d'éléments venant d'un ou plusieurs fichiers (posts, fiches, "
+          "articles, lignes…) en les RECOPIANT FIDÈLEMENT un par un. Oroom fait l'inventaire, recopie chaque élément séparément et "
+          "vérifie le mot pour mot. À utiliser dès qu'il y a plus de 3 éléments à reprendre (au lieu de ecrire_fichier). "
+          "L'utilisateur valide le fichier avant l'enregistrement.",
+          {"sources": {"type": "string", "description": "chemin(s) complet(s) du ou des fichiers sources, séparés par ;"},
+           "cible": CHEMIN,
+           "elements": {"type": "string", "description": "quels éléments reprendre, ex. « les posts LinkedIn »"},
+           "format": {"type": "string", "description": "comment écrire CHAQUE élément dans le fichier, ex. « une ligne HTML <tr> avec "
+                                                       "<td> semaine, jour, titre, média, texte complet du post »"}},
+          ["sources", "cible", "elements", "format"]),
     outil("executer_commande", "Lance une commande PowerShell dans un dossier (ex. : git status, npm run build, python script.py). "
           "L'utilisateur valide avant. Jamais de commande destructrice.",
           {"commande": {"type": "string"}, "dossier": CHEMIN}, ["commande", "dossier"]),
 ]
 ECRIT_DANS_PLAN = re.compile(r"\b(cr[ée]er|[ée]crire|[ée]cris|modifier|remplacer|ajouter|enregistrer|g[ée]n[ée]rer|mettre [àa] jour|"
-                             r"ecrire_fichier|remplacer_texte)\b", re.I)
+                             r"ecrire_fichier|remplacer_texte|recopier_elements)\b", re.I)
 DIT_AVOIR_AGI = re.compile(r"\b(j'ai (cr[ée]{2}|[ée]crit|modifi[ée]|enregistr[ée]|g[ée]n[ée]r[ée])|je vais (cr[ée]er|[ée]crire|modifier)|"
                            r"(fichier|page) (a [ée]t[ée] )?(cr[ée]{2}|enregistr[ée]))", re.I)
 MOTS_CONNECTEUR = {"github": r"github|d[ée]p[ôo]t|\brepo|issue|pull request|commit",
@@ -125,11 +136,14 @@ def connecteur_utile(serveur, texte):
     return nom in texte or bool(motif and re.search(motif, texte))
 
 
+PLUSIEURS_ELEMENTS = re.compile(r"\b(posts?|publications?|articles?|fiches?|[ée]l[ée]ments?|lignes?|entr[ée]es?|produits?|"
+                                r"contacts?|tous les|toutes les|chaque|calendrier|catalogue|inventaire|liste)\b", re.I)
 LECTURE = {"lister_dossier", "chercher_fichiers", "lire_fichier", "chercher_internet", "lire_page_web"}
 PERSONNAGE = {"lister_dossier": ("archiviste", "archives", "explore"), "chercher_fichiers": ("archiviste", "archives", "fouille"),
               "lire_fichier": ("archiviste", "archives", "lit"), "chercher_internet": ("eclaireur", "internet", "cherche"),
               "lire_page_web": ("eclaireur", "internet", "lit une page"), "remplacer_texte": ("redactrice", "atelier", "prépare une modification"),
-              "ecrire_fichier": ("redactrice", "atelier", "prépare un fichier"), "executer_commande": ("analyste", "terminal", "prépare une commande")}
+              "ecrire_fichier": ("redactrice", "atelier", "prépare un fichier"),
+              "recopier_elements": ("redactrice", "atelier", "recopie élément par élément"), "executer_commande": ("analyste", "terminal", "prépare une commande")}
 
 
 class Agent:
@@ -257,6 +271,7 @@ class Agent:
 
     def lire_fichier(self, chemin, a_partir_de=0):
         _, _, f = self.resoudre(chemin)
+        self.lus.add(str(f))
         maxi = self.lecture_max()
         if self.o["lecteurs"] and f.suffix.lower() in self.o["lecteurs"].DOCUMENTS:
             texte = self.o["lecteurs"].lire_document(f)["texte"]
@@ -317,6 +332,13 @@ class Agent:
         return f"Modification enregistrée dans {f} (copie de secours : {r['sauvegarde']})."
 
     def ecrire_fichier(self, chemin, contenu, a_la_suite=False):
+        if (len(contenu) > 3000 and self.lus and not self.oriente_recopie and a_la_suite not in (True, "true", "True", 1)
+                and PLUSIEURS_ELEMENTS.search(self.tache)):
+            self.oriente_recopie = True
+            return ("PAS ENREGISTRÉ : ce fichier reprend plusieurs éléments de fichiers lus. Pour qu'ils soient recopiés FIDÈLEMENT "
+                    "(sans résumé ni oubli), utilise plutôt l'outil recopier_elements avec sources = "
+                    + " ; ".join(sorted(self.lus)) + f", cible = {chemin}, elements = ce qu'il faut reprendre, "
+                    "format = comment écrire chaque élément.")
         id_racine, rel, f = self.resoudre(chemin) if Path(chemin).exists() else self.resoudre_nouveau(chemin)
         self.o["ecriture_autorisee"](id_racine, rel)
         ancien = self.o["lire_texte"](f).replace("\r\n", "\n") if f.exists() else ""
@@ -340,6 +362,143 @@ class Agent:
         self.ecritures += 1
         self.fichiers_ecrits.add(str(f))
         return f"Fichier enregistré : {f} ({len(contenu)} caractères){note}" + (f" (copie de secours : {r['sauvegarde']})" if r.get("sauvegarde") else "")
+
+    # ------------------------------------------------------------------ recopie fidèle, élément par élément
+    def _ia(self, consigne, max_sortie=None):
+        """Un petit appel à l'IA, sans outil ni historique : une seule tâche minuscule à la fois."""
+        options = {"num_ctx": self.conf["contexte"], "temperature": 0}
+        if max_sortie:
+            options["num_predict"] = max_sortie
+        r = self.o["ollama"]("/api/chat", {"model": self.conf["modele"], "messages": [{"role": "user", "content": consigne}],
+                                           "stream": False, "think": False, "options": options}, timeout=600)
+        self.jetons["entree"] += r.get("prompt_eval_count", 0)
+        self.jetons["sortie"] += r.get("eval_count", 0)
+        texte = (r.get("message", {}).get("content") or "").strip()
+        return re.sub(r"^```[\w-]*\n|\n```$", "", texte).strip()      # sans les ``` qu'ajoutent certaines IA
+
+    def recopier_elements(self, sources, cible, elements, format):
+        """C'est le PROGRAMME qui tient le fil, pas l'IA : il lit les sources en entier, fait lister les éléments morceau par
+        morceau, puis fait écrire CHAQUE élément séparément avec son extrait sous les yeux, vérifie que les textes sont bien
+        recopiés (pas reformulés), et assemble le fichier. Chaque appel à l'IA est minuscule : rien ne déborde."""
+        textes = []
+        for chemin in [c.strip().strip('"') for c in re.split(r"[;\n]", str(sources)) if c.strip()]:
+            _, _, f = self.resoudre(chemin)
+            if self.o["lecteurs"] and f.suffix.lower() in self.o["lecteurs"].DOCUMENTS:
+                t = self.o["lecteurs"].lire_document(f)["texte"]
+            else:
+                t = self.o["lire_texte"](f)
+            textes.append(re.sub(r"(?is)<(style|script)\b.*?</\1>", "", t))   # le style d'une page n'est pas un élément
+        source = "\n\n".join(textes)
+        if not source.strip():
+            return "ÉCHEC : sources vides ou illisibles."
+        taille = self.lecture_max()
+
+        # 1. inventaire : quels éléments, dans quel ordre (titres EXACTS, retrouvés dans la source par le programme)
+        titres, pos_titres = [], []
+        pas = max(2000, taille - 1500)
+        for debut in range(0, len(source), pas):
+            morceau = source[debut:debut + taille]
+            self.etat("archiviste", "archives", "fait l'inventaire", f"{debut // pas + 1}/{(len(source) - 1) // pas + 1}")
+            liste = self._ia(f"Voici un extrait d'un fichier.\n<<<\n{morceau}\n>>>\n\nListe {elements} qui apparaissent dans cet "
+                             "extrait, dans l'ordre. Pour chacun, recopie son TITRE (ou sa première phrase) EXACTEMENT comme dans "
+                             "l'extrait, un par ligne, sans numéro ajouté, sans rien d'autre. S'il n'y en a aucun, réponds AUCUN.",
+                             max_sortie=600)
+            for ligne in liste.splitlines():
+                t = re.sub(r"^\s*([-*•]|\d+[.)])\s+", "", ligne).strip().strip("*").strip()
+                if len(t) < 6 or t.upper().startswith("AUCUN"):
+                    continue
+                k = self.trouver(source, t)
+                if k is not None and all(abs(k - x) > 40 for x in pos_titres):
+                    titres.append(t)
+                    pos_titres.append(k)
+        if not titres:
+            return f"ÉCHEC : je n'ai trouvé aucun élément ({elements}) dans les sources."
+        ordre = sorted(range(len(titres)), key=lambda i: pos_titres[i])
+        titres, pos_titres = [titres[i] for i in ordre], [pos_titres[i] for i in ordre]
+        self.emettre({"type": "narration", "texte": f"📋 {len(titres)} élément(s) trouvé(s) : " + " · ".join(t[:50] for t in titres)})
+
+        # 2. chaque élément, un par un, avec SON extrait sous les yeux
+        morceaux, a_verifier = [], []
+        deja = ""
+        for i, (titre, k) in enumerate(zip(titres, pos_titres)):
+            if self._normal(titre)[:60] in deja:
+                continue                            # c'était le début du texte de l'élément précédent, déjà recopié
+            avant = pos_titres[i - 1] + 40 if i else 0
+            # pas coupé au « suivant » : un élément trouvé peut n'être que le début du texte de celui-ci
+            extrait = source[max(avant, k - 800):k + taille]
+            self.etat("redactrice", "atelier", "recopie", f"{i + 1}/{len(titres)} · {titre[:40]}")
+            self.emettre({"type": "narration", "texte": f"📄 {len(morceaux) + 1} : {titre[:80]}"})
+            consigne = (f"Extrait d'un fichier :\n<<<\n{extrait}\n>>>\n\nÉlément à traiter : « {titre} ».\n"
+                        f"Écris UNIQUEMENT cet élément, au format suivant : {format}\n"
+                        "Recopie les textes MOT POUR MOT depuis l'extrait (ponctuation et retours à la ligne compris) : ne résume pas, "
+                        "ne reformule pas, n'ajoute rien. Pas d'explication, pas d'autre élément, pas de ```.")
+            bout = self._ia(consigne)
+            fidele = self.fidelite(bout, extrait)
+            if fidele < 0.8:                       # reformulé : on recommence une fois, plus strictement
+                bout2 = self._ia(consigne + "\nATTENTION : ta première version avait reformulé le texte. Recopie-le EXACTEMENT.")
+                if self.fidelite(bout2, extrait) > fidele:
+                    bout, fidele = bout2, self.fidelite(bout2, extrait)
+            if fidele < 0.8:
+                a_verifier.append(f"« {titre[:60]} »")
+            morceaux.append(bout)
+            deja += " " + self._normal(bout)
+
+        # 3. début et fin du fichier, puis enregistrement (une seule validation pour tout)
+        self.etat("redactrice", "atelier", "assemble le fichier", Path(cible).name)
+        exemple = morceaux[0][:1500]
+        entete = self._ia(f"On assemble le fichier {Path(cible).name} qui contient {elements} ; chaque élément ressemble à :\n"
+                          f"<<<\n{exemple}\n>>>\nÉcris UNIQUEMENT le DÉBUT du fichier, celui qui vient AVANT le premier élément "
+                          "(ex. pour du HTML : doctype, head avec un style simple et lisible, titre, ouverture du tableau ou de la "
+                          "liste). Aucun élément dedans. Rien d'autre que ce début. Si ce type de fichier n'a pas besoin de début, réponds VIDE.",
+                          max_sortie=1500)
+        pied = self._ia(f"Voici le début d'un fichier :\n<<<\n{entete}\n>>>\nÉcris UNIQUEMENT la FIN qui referme proprement "
+                        "ce qui a été ouvert (balises…), après le dernier élément. Rien d'autre. Si rien n'est à refermer, réponds VIDE.",
+                        max_sortie=400)
+        nettoie = lambda t: "" if t.strip().upper() == "VIDE" else t.strip()
+        contenu = "\n".join(x for x in [nettoie(entete), *morceaux, nettoie(pied)] if x) + "\n"
+        id_racine, rel, f = self.resoudre(cible) if Path(cible).exists() else self.resoudre_nouveau(cible)
+        self.o["ecriture_autorisee"](id_racine, rel)
+        ancien = self.o["lire_texte"](f).replace("\r\n", "\n") if f.exists() else ""
+        if self.permissions.get("ecrire_fichier") != "libre" and not self.valider(
+                {"action": "modifier" if ancien else "creer", "racine": id_racine, "chemin": rel, "nom": f.name,
+                 "ancien": ancien, "nouveau": contenu}):
+            return "REFUSÉ par l'utilisateur : rien n'a été écrit."
+        r = self.o["ecrire"](id_racine, rel, contenu)
+        self.ecritures += 1
+        self.fichiers_ecrits.add(str(f))
+        bilan = f"Fichier enregistré : {f} — {len(morceaux)} élément(s) recopié(s) un par un"
+        if a_verifier:
+            bilan += " ; À VÉRIFIER (le texte n'a peut-être pas été recopié mot pour mot) : " + ", ".join(a_verifier)
+        else:
+            bilan += " ; textes vérifiés : recopiés fidèlement depuis la source"
+        return bilan + (f" (copie de secours : {r['sauvegarde']})" if r.get("sauvegarde") else "")
+
+    @staticmethod
+    def _normal(t):
+        import html as _h
+        t = _h.unescape(re.sub(r"<[^>]+>", " ", t))
+        return re.sub(r"\s+", " ", t).strip().lower()
+
+    def trouver(self, source, titre):
+        """Position du titre dans la source (exacte, sinon sur ses premiers mots), ou None."""
+        k = source.find(titre)
+        if k >= 0:
+            return k
+        mots = re.findall(r"\w+", titre)
+        for n in (8, 6, 4):
+            if len(mots) >= n:
+                m = re.search(r"\W+".join(map(re.escape, mots[:n])), source, re.I)
+                if m:
+                    return m.start()
+        return None
+
+    def fidelite(self, bout, extrait):
+        """Part des phrases du texte écrit qu'on retrouve telles quelles dans l'extrait (1.0 = tout est recopié)."""
+        src = self._normal(extrait)
+        phrases = [x.strip() for x in re.split(r"[.!?\n]+", self._normal(bout)) if len(x.strip()) >= 25]
+        if not phrases:
+            return 1.0
+        return sum(1 for x in phrases if x in src) / len(phrases)
 
     def resoudre_nouveau(self, chemin):
         cible = Path(chemin.strip().strip('"'))
@@ -385,7 +544,7 @@ class Agent:
             resume = json.dumps(args, ensure_ascii=False)[:600]
             if not self.valider({"action": "outil", "outil": nom.replace("_", " "), "arguments": resume}):
                 return {"role": "tool", "tool_name": nom, "content": "REFUSÉ par l'utilisateur. Ne réessaie pas le même appel."}
-        detail = args.get("chemin") or args.get("dossier") or args.get("requete") or args.get("url") or args.get("commande") or ""
+        detail = args.get("chemin") or args.get("cible") or args.get("dossier") or args.get("requete") or args.get("url") or args.get("commande") or ""
         self.etat(agent, lieu, action, Path(detail).name if ("\\" in str(detail) or "/" in str(detail)) and nom != "executer_commande" else detail)
         try:
             resultat = getattr(self, nom)(**{k: v for k, v in args.items() if k in
@@ -427,7 +586,8 @@ class Agent:
             "Règles :\n"
             "1. Explore et lis AVANT de modifier : trouve les bons fichiers (lister_dossier, chercher_fichiers), lis-les (lire_fichier).\n"
             "2. Pour changer un fichier existant, utilise remplacer_texte avec un passage copié EXACTEMENT du fichier lu. "
-            "Une modification à la fois. Pour un nouveau fichier : ecrire_fichier.\n"
+            "Une modification à la fois. Pour un nouveau fichier : ecrire_fichier. Pour un fichier qui reprend PLUSIEURS éléments "
+            "d'autres fichiers (posts, fiches, lignes…) : recopier_elements, qui les recopie fidèlement un par un.\n"
             "3. Toute écriture et toute commande est montrée à l'utilisateur, qui accepte ou refuse. Si c'est refusé, ne réessaie pas la même chose.\n"
             "4. N'invente jamais un chemin, un nom de fichier ni un contenu : tout ce que tu dis du PC doit venir d'un outil utilisé "
             "dans cette tâche (sinon, ouvre d'abord). N'écris jamais dans un fichier *_VISION.md.\n"
@@ -713,6 +873,7 @@ class Agent:
         conf = self.conf
         self.tache, self.outils_utilises, self.deja_relance = tache, 0, False
         self.plan_valide, self.ecritures, self.relances_plan, self.fichiers_ecrits = "", 0, 0, set()
+        self.lus, self.oriente_recopie = set(), False
         self.emettre({"type": "equipe", "agents": [{"id": k, **v} for k, v in AGENTS.items()], "modele": conf["modele"],
                       "mission": self.mission})
         connecteurs = self.o.get("connecteurs")
